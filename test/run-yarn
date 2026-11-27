@@ -466,6 +466,30 @@ testYarn4WithCorepackAndEngine() {
 	assertCaptured "- @types/node@npm:16.11.26, uuid@npm:9.0.0"
 	assertCapturedSuccessWithWarnings
 }
+
+# Yarn 4 enables its global cache by default, which ignores YARN_CACHE_FOLDER. A PnP app without
+# a committed cache must still get its archives in the app's .yarn/cache (so they ship in the slug)
+# and in the build cache.
+testYarn4WithoutCache() {
+	cache_dir=$(mktmpdir)
+	compile "yarn-4-without-cache" "${cache_dir}"
+	assertCaptured "Using yarn 4.1.1"
+	assertCaptured "Running 'yarn install' with yarn.lock"
+	assertCaptured "Build script check"
+	assertCapturedSuccessWithWarnings
+	assertFileContainsMatch '"packageLocation": "\./\.yarn/cache/echo-cli-npm-2\.0\.0-' "${compile_dir}/.pnp.cjs"
+	assertFileContainsMatch "echo-cli-npm-2\.0\.0-" <(ls "${compile_dir}/.yarn/cache")
+	assertFileContainsMatch "echo-cli-npm-2\.0\.0-" <(ls "${cache_dir}/node/cache/yarn")
+}
+
+testYarn4WithGlobalCacheEnabled() {
+	cache_dir=$(mktmpdir)
+	env_dir=$(mktmpdir)
+	echo "true" >"${env_dir}/YARN_ENABLE_GLOBAL_CACHE"
+	compile "yarn-4-without-cache" "${cache_dir}" "${env_dir}"
+	assertCapturedSuccessWithWarnings
+	assertFileContainsMatch "echo-cli-npm-2\.0\.0-" <(ls "${compile_dir}/.yarn/cache")
+}
 ###
 
 testExecWithYarnAndCorepack() {

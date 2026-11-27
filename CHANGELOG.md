@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Yarn 4+ dependencies are now cached between builds, and Plug'n'Play apps without a committed cache now include their dependencies in the slug. Previously Yarn 4's global cache was used, which ignored the buildpack's cache folder. ([#XXXX](https://github.com/heroku/heroku-buildpack-nodejs/pull/XXXX))
 
 ## [v380] - 2026-11-19
 

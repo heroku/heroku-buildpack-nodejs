@@ -2473,6 +2473,7 @@ BP_DIR="$(pwd)"
 # the modules to be tested
 
 source "$(pwd)"/lib/environment.sh
+source "$(pwd)"/lib/utils/env.sh
 source "$(pwd)"/lib/utils/json.sh
 source "$(pwd)"/lib/utils/yaml.sh
 source "$(pwd)"/lib/utils/package_json.sh
