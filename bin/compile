@@ -38,6 +38,8 @@ source "${BP_DIR}/lib/package_managers/pnpm.sh"
 source "${BP_DIR}/lib/package_managers/yarn.sh"
 # shellcheck source=lib/runtimes/nodejs.sh
 source "${BP_DIR}/lib/runtimes/nodejs.sh"
+# shellcheck source=lib/utils/env.sh
+source "${BP_DIR}/lib/utils/env.sh"
 # shellcheck source=lib/utils/command.sh
 source "${BP_DIR}/lib/utils/command.sh"
 # shellcheck source=lib/utils/json.sh
@@ -139,6 +141,11 @@ if [[ "${YARN_2}" == "true" ]]; then
 	# whichever yarn invocation runs first (install, prune, or a `yarn run` script hook) would
 	# otherwise blow up mid-build with an opaque clipanion error.
 	package_managers::yarn::fail_if_yarn_production_env_set_on_berry "${YARN_PRODUCTION:-}"
+
+	# When enabled, Yarn ignores `cacheFolder` (and so YARN_CACHE_FOLDER) and stores packages in
+	# the global cache ($HOME/.yarn/berry/cache), which is neither cached between builds nor
+	# included in the slug. Yarn 4+ enables it by default.
+	utils::env::override "YARN_ENABLE_GLOBAL_CACHE" "false"
 
 	if [[ -f "${BUILD_DIR}/.npmrc" ]]; then
 		output::warning <<-EOF
