@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Added Node.js 26.14.0 (linux-amd64)
+- Added Node.js 24.23.0 (linux-amd64)
 
 ## [v380] - 2026-11-19
 

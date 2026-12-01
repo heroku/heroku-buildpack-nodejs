@@ -1,4 +1,11 @@
 [[artifacts]]
+version = "26.14.0"
+os = "linux"
+arch = "amd64"
+url = "https://nodejs.org/download/release/v26.14.0/node-v26.14.0-linux-x64.tar.gz"
+checksum = "sha256:a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c"
+
+[[artifacts]]
 version = "26.13.1"
 os = "linux"
 arch = "amd64"
@@ -242,6 +249,13 @@ os = "linux"
 arch = "amd64"
 url = "https://nodejs.org/download/release/v25.0.0/node-v25.0.0-linux-x64.tar.gz"
 checksum = "sha256:28dd46a6733192647d7c8267343f5a3f1c616f773c448e2c0d2539ae70724b40"
+
+[[artifacts]]
+version = "24.23.0"
+os = "linux"
+arch = "amd64"
+url = "https://nodejs.org/download/release/v24.23.0/node-v24.23.0-linux-x64.tar.gz"
+checksum = "sha256:87245483164e626bcc267117435d5642609c53df37a26cc51d9545cc9956b49a"
 
 [[artifacts]]
 version = "24.22.3"
