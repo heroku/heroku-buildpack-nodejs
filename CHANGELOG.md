@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- `NPM_CONFIG_AUDIT`/`NPM_CONFIG_FUND` are now set as environment variables to avoid making the global npmrc world-writable. ([#1875](https://github.com/heroku/heroku-buildpack-nodejs/pull/1875))
+- `NPM_CONFIG_AUDIT`/`NPM_CONFIG_FUND` are now set as environment variables instead of writing a world-writable global npmrc. A project `.npmrc` no longer overrides these. Set the `NPM_CONFIG_AUDIT`/`NPM_CONFIG_FUND` config vars instead. ([#1875](https://github.com/heroku/heroku-buildpack-nodejs/pull/1875))
 
 ## [v381] - 2026-12-01
 
