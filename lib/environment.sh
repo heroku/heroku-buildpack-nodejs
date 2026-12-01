@@ -20,6 +20,8 @@ environment::create_default_env() {
 	local YARN="${1}"
 
 	export NPM_CONFIG_LOGLEVEL=${NPM_CONFIG_LOGLEVEL:-error}
+	export NPM_CONFIG_AUDIT=${NPM_CONFIG_AUDIT:-false}
+	export NPM_CONFIG_FUND=${NPM_CONFIG_FUND:-false}
 	export NODE_MODULES_CACHE=${NODE_MODULES_CACHE:-true}
 	export NODE_ENV=${NODE_ENV:-production}
 	export NODE_VERBOSE=${NODE_VERBOSE:-false}
