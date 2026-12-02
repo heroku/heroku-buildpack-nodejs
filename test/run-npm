@@ -234,6 +234,19 @@ testNoOptionalDependencies() {
 	assertCapturedSuccessWithWarnings
 }
 
+testNpmAuditAndFundConfigWithoutGlobalNpmrc() {
+	build_dir=$(mktmpdir)
+	env_dir=$(mktmpdir)
+	echo "true" >"${env_dir}"/NPM_CONFIG_AUDIT
+
+	compile "node-14-npm-ci" "$(mktmpdir)" "${env_dir}" "${build_dir}"
+
+	assertCaptured "NPM_CONFIG_AUDIT=true"
+	assertCaptured "NPM_CONFIG_FUND=false"
+	assertCapturedSuccessWithWarnings
+	assertFileDoesNotExist "${build_dir}/.heroku/node/etc/npmrc"
+}
+
 testNpmrc() {
 	compile "dev-dependencies-npmrc"
 	assertCaptured "lodash"
