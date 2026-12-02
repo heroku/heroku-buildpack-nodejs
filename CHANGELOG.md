@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+
+## [v382] - 2026-12-02
+
 - `NPM_CONFIG_AUDIT`/`NPM_CONFIG_FUND` are now set as environment variables instead of writing a world-writable global npmrc. A project `.npmrc` no longer overrides these. Set the `NPM_CONFIG_AUDIT`/`NPM_CONFIG_FUND` config vars instead. ([#1875](https://github.com/heroku/heroku-buildpack-nodejs/pull/1875))
 
 ## [v381] - 2026-12-01
@@ -1490,7 +1493,8 @@ Accepts `cacheDirectories` array in package.json to override default `node_modul
 
 - Documented at https://devcenter.heroku.com/articles/nodejs-support#cache-behavior
 
-[unreleased]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v381...main
+[unreleased]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v382...main
+[v382]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v381...v382
 [v381]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v380...v381
 [v380]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v379...v380
 [v379]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v378...v379
