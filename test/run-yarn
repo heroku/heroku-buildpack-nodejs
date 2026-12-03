@@ -479,7 +479,110 @@ testYarn4WithoutCache() {
 	assertCapturedSuccessWithWarnings
 	assertFileContainsMatch '"packageLocation": "\./\.yarn/cache/echo-cli-npm-2\.0\.0-' "${compile_dir}/.pnp.cjs"
 	assertFileContainsMatch "echo-cli-npm-2\.0\.0-" <(ls "${compile_dir}/.yarn/cache")
-	assertFileContainsMatch "echo-cli-npm-2\.0\.0-" <(ls "${cache_dir}/node/cache/yarn")
+	assertNotCaptured "Restoring cache"
+	assertCaptured "Caching build"
+	assertCaptured "- yarn cache"
+	assertFileContainsMatch "^echo-cli-npm-2\.0\.0-.*-10c0\.zip$" <(ls "${cache_dir}/layers/heroku_nodejs/yarn_mirror/cache")
+	assertEquals "cache contents" "cache" "$(ls "${cache_dir}/layers/heroku_nodejs/yarn_mirror")"
+	assertEquals "mirror metadata" '{"cache_usage_count":1,"yarn_major_version":"4","layer_version":"1"}' "$(jq -c . "${cache_dir}/layers/heroku_nodejs/yarn_mirror.json")"
+	assertMetricEqualsString "${cache_dir}" "yarn_mirror_status" "empty"
+	assertFileContainsMatch "^export YARN_ENABLE_GLOBAL_CACHE=false$" "${bp_dir}/export"
+	assertFileContainsMatch "^export YARN_ENABLE_MIRROR=true$" "${bp_dir}/export"
+	assertFileContainsMatch "^export YARN_GLOBAL_FOLDER=.*/layers/heroku_nodejs/yarn_mirror$" "${bp_dir}/export"
+	assertFileContainsMatch "^export YARN_CACHE_FOLDER=.*/\.yarn/cache$" "${bp_dir}/export"
+	assertFileDoesNotExist "${cache_dir}/node/cache/yarn"
+}
+
+# The second build must install entirely from the mirror (the registry is unreachable).
+testYarn4RebuildUsesMirror() {
+	cache_dir=$(mktmpdir)
+	compile "yarn-4-without-cache" "${cache_dir}"
+	assertCapturedSuccessWithWarnings
+
+	env_dir=$(mktmpdir)
+	echo "http://127.0.0.1:9" >"${env_dir}/YARN_NPM_REGISTRY_SERVER"
+	compile "yarn-4-without-cache" "${cache_dir}" "${env_dir}"
+	assertCaptured "Restoring cache"
+	assertCaptured "- yarn cache"
+	assertNotCaptured "- yarn cache (not cached - skipping)"
+	assertCaptured "Build script check"
+	assertCapturedSuccessWithWarnings
+	assertMetricEqualsString "${cache_dir}" "yarn_mirror_status" "restored"
+	assertEquals "2" "$(jq .cache_usage_count "${cache_dir}/layers/heroku_nodejs/yarn_mirror.json")"
+	assertFileContainsMatch "echo-cli-npm-2\.0\.0-" <(ls "${compile_dir}/.yarn/cache")
+}
+
+# NODE_MODULES_CACHE=false disables the legacy cache, but not the Yarn mirror.
+testYarn4RebuildWithNodeModulesCacheDisabled() {
+	cache_dir=$(mktmpdir)
+	env_dir=$(mktmpdir)
+	echo "false" >"${env_dir}/NODE_MODULES_CACHE"
+	compile "yarn-4-without-cache" "${cache_dir}" "${env_dir}"
+	assertCapturedSuccessWithWarnings
+	compile "yarn-4-without-cache" "${cache_dir}" "${env_dir}"
+	assertCaptured "Caching has been disabled because NODE_MODULES_CACHE=false"
+	assertCaptured "- yarn cache"
+	assertNotCaptured "- yarn cache (not cached - skipping)"
+	assertCapturedSuccessWithWarnings
+}
+
+# node-modules linker apps install from a build-only cache folder, so no archives ship in the slug.
+testYarn4NodeModulesWithoutCache() {
+	cache_dir=$(mktmpdir)
+	compile "yarn-4-node-modules-without-cache" "${cache_dir}"
+	assertCaptured "Build script check"
+	assertCapturedSuccessWithWarnings
+	assertDirectoryExists "${compile_dir}/node_modules/echo-cli"
+	assertFileDoesNotExist "${compile_dir}/.yarn/cache"
+	assertFileContainsMatch "^echo-cli-npm-2\.0\.0-.*-10c0\.zip$" <(ls "${cache_dir}/layers/heroku_nodejs/yarn_mirror/cache")
+
+	# Buildpacks that run after this one can install from the mirror with the exported environment.
+	(
+		cd "${compile_dir}" || exit 1
+		# shellcheck disable=SC1091 # written by the compile above
+		source "${bp_dir}/export"
+		# shellcheck disable=SC2154 # exported by the file sourced above
+		rm -rf node_modules "${YARN_CACHE_FOLDER}"
+		YARN_NPM_REGISTRY_SERVER="http://127.0.0.1:9" yarn install --immutable
+	) >/dev/null 2>&1
+	assertEquals "install from the exported environment" "0" "$?"
+	assertDirectoryExists "${compile_dir}/node_modules/echo-cli"
+}
+
+# The linker is read through Yarn, so a config var overrides `.yarnrc.yml`.
+testYarn4NodeLinkerFromConfigVar() {
+	env_dir=$(mktmpdir)
+	echo "node-modules" >"${env_dir}/YARN_NODE_LINKER"
+	compile "yarn-4-without-cache" "$(mktmpdir)" "${env_dir}"
+	assertCaptured "Build script check"
+	assertCapturedSuccessWithWarnings
+	assertDirectoryExists "${compile_dir}/node_modules/echo-cli"
+	assertFileDoesNotExist "${compile_dir}/.pnp.cjs"
+	assertFileDoesNotExist "${compile_dir}/.yarn/cache"
+}
+
+testYarn4CacheDirectoriesSkipsYarnCache() {
+	cache_dir=$(mktmpdir)
+	compile "yarn-4-with-cache-directories" "${cache_dir}"
+	assertCaptured "- .yarn/cache (skipping because Yarn dependencies are cached separately)"
+	assertCaptured "- build-output"
+	assertCapturedSuccessWithWarnings
+	assertFileDoesNotExist "${cache_dir}/node/cache/.yarn"
+
+	compile "yarn-4-with-cache-directories" "${cache_dir}"
+	assertNotCaptured "- yarn cache (not cached - skipping)"
+	assertCaptured "- .yarn/cache (skipping because Yarn dependencies are cached separately)"
+	assertCaptured "- build-output"
+	assertCapturedSuccessWithWarnings
+}
+
+# Zero-install apps use their committed cache and don't need the mirror.
+testYarn4ZeroInstallSkipsMirror() {
+	cache_dir=$(mktmpdir)
+	compile "yarn-4-engine" "${cache_dir}"
+	assertCapturedSuccessWithWarnings
+	assertFileDoesNotExist "${cache_dir}/layers/heroku_nodejs/yarn_mirror"
+	assertFileNotContains "YARN_GLOBAL_FOLDER" "${bp_dir}/export"
 }
 
 testYarn4WithGlobalCacheEnabled() {
@@ -516,6 +619,7 @@ testErrorYarnZeroInstallCacheOutOfSync() {
 	cache_dir=$(mktmpdir)
 	compile "error-yarn-zero-install-cache-modified" "${cache_dir}"
 	assertCapturedStderr "Yarn cache is not in sync"
+	assertCapturedStderr "git add .yarn/cache"
 	assertCapturedError
 	assertMetricEqualsString "${cache_dir}" "failure" "yarn-cache-out-of-sync"
 }

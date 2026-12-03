@@ -163,23 +163,6 @@ if [[ "${YARN_2}" == "true" ]]; then
 		EOF
 	fi
 
-	# When in Plug'n'Play mode the yarn cache will include dependencies needed at
-	# runtime; the cache must live in /app (not /tmp) so that dependencies are
-	# persisted. When using zero-install, /app/.yarn/cache will include all
-	# dependencies which yarn should reuse.
-	# shellcheck disable=SC2310 # invoked in a condition so set -e is disabled inside
-	if package_managers::yarn::berry_use_app_cache "${BUILD_DIR}"; then
-		YARN_CACHE_FOLDER=${YARN_CACHE_FOLDER:-"${BUILD_DIR}/.yarn/cache"}
-	fi
-
-	# In zero-install mode the committed cache is installed with --immutable-cache to verify that
-	# it is pristine (see yarn2_install_dependencies). Cache mutation is expected in nonzero
-	# installs.
-	# shellcheck disable=SC2310 # invoked in a condition so set -e is disabled inside
-	if package_managers::yarn::berry_has_cache "${BUILD_DIR}"; then
-		YARN_ZERO_INSTALL=true
-	fi
-
 	### Configure Yarn 2+
 	YARN_MAJOR_VERSION=$(package_managers::yarn::get_major_version "${BUILD_DIR}")
 
@@ -211,7 +194,8 @@ if [[ "${YARN_2}" == "true" ]]; then
 fi
 
 ### Configure package manager cache directories
-[[ -z "${YARN_CACHE_FOLDER}" ]] && YARN_CACHE_FOLDER=$(mktemp -d -t yarncache.XXXXX)
+# Yarn 2+ configures its cache folder after it's installed (package_managers::yarn::configure_berry)
+[[ -z "${YARN_CACHE_FOLDER}" && "${YARN_2}" != "true" ]] && YARN_CACHE_FOLDER=$(mktemp -d -t yarncache.XXXXX)
 [[ -z "${NPM_CONFIG_CACHE}" ]] && NPM_CONFIG_CACHE=$(mktemp -d -t npmcache.XXXXX)
 [[ -z "${PNPM_CONFIG_CACHE}" ]] && PNPM_CONFIG_CACHE=$(mktemp -d -t pnpmcache.XXXXX)
 export YARN_CACHE_FOLDER NPM_CONFIG_CACHE PNPM_CONFIG_CACHE
@@ -448,6 +432,20 @@ if ${PNPM}; then
 	fi
 fi
 
+# How Yarn 2+ dependencies are cached between builds (`zero-install` or `mirror`), passed to the
+# steps that configure, cache, and clean up after Yarn. Empty for other package managers.
+YARN_CACHE_STRATEGY=""
+if [[ "${YARN_2}" == "true" ]]; then
+	# Yarn's configuration is read once, here, and passed to the steps that need it.
+	utils::command::suppress_output yarn --version
+	BERRY_VERSION=$(yarn --version)
+	BERRY_CACHE_FOLDER=$(package_managers::yarn::berry_read_cache_folder "${BUILD_DIR}")
+	BERRY_NODE_LINKER=$(package_managers::yarn::berry_read_node_linker "${BUILD_DIR}")
+	YARN_CACHE_STRATEGY=$(package_managers::yarn::berry_cache_strategy "${BERRY_CACHE_FOLDER}")
+	package_managers::yarn::configure_berry "${BUILD_DIR}" "${CACHE_DIR}" "${BP_DIR}" "${YARN_CACHE_STRATEGY}" "${BERRY_NODE_LINKER}" "${BERRY_VERSION}"
+fi
+package_managers::yarn::remove_unused_cache_layers "${CACHE_DIR}" "${YARN_CACHE_STRATEGY}"
+
 if [[ -z "${USE_NPM_INSTALL}" ]]; then
 	# shellcheck disable=SC2310,SC2312 # package_managers::npm::should_use_npm_ci is invoked in the condition (set -e disabled inside) and its exit is masked; both intentional (matches pre-migration behavior)
 	if [[ "$(package_managers::npm::should_use_npm_ci "${BUILD_DIR}")" == "true" ]]; then
@@ -507,6 +505,22 @@ restore_cache() {
 		:
 	fi
 
+	# Yarn 2+ dependencies are cached separately from the directories above (see
+	# package_managers::yarn::configure_berry), even when that cache is disabled or invalidated, so
+	# report them in every case except a first build.
+	if [[ "${cache_status}" != "not-found" ]]; then
+		if [[ "${YARN_CACHE_STRATEGY}" == "zero-install" ]]; then
+			output::info "- yarn cache is checked into source control and cannot be cached"
+		elif [[ "${YARN_CACHE_STRATEGY}" == "mirror" ]]; then
+			# shellcheck disable=SC2310 # invoked in a condition so set -e is disabled inside
+			if package_managers::yarn::berry_mirror_restored "${CACHE_DIR}"; then
+				output::info "- yarn cache"
+			else
+				output::info "- yarn cache (not cached - skipping)"
+			fi
+		fi
+	fi
+
 	# Remove any legacy cache contents written by older buildpack versions.
 	rm -rf "${CACHE_DIR}/build-data/nodejs" "${CACHE_DIR}/build-data/nodejs-prev"
 
@@ -524,7 +538,7 @@ build_dependencies() {
 	# shellcheck disable=SC2034 # start time captured but never recorded via build_data::set_duration (pre-existing)
 	start=$(build_data::current_unix_realtime)
 	if [[ "${YARN_2}" == "true" ]]; then
-		package_managers::yarn::yarn2_install_dependencies "${BUILD_DIR}" "${YARN_ZERO_INSTALL:-false}"
+		package_managers::yarn::yarn2_install_dependencies "${BUILD_DIR}" "${YARN_CACHE_STRATEGY}" "${BERRY_CACHE_FOLDER}"
 	elif ${YARN}; then
 		package_managers::yarn::install_dependencies "${BUILD_DIR}"
 	elif ${PNPM}; then
@@ -564,6 +578,14 @@ cache_build() {
 	else
 		output::step "Caching build"
 		cache::save_custom_cache_directories "${BUILD_DIR}" "${CACHE_DIR}" "${PNPM_CONFIG_CACHE}" "${cache_directories}"
+	fi
+	if ${NODE_MODULES_CACHE:-true}; then
+		# Yarn 2+ dependencies are cached separately (see package_managers::yarn::configure_berry)
+		if [[ "${YARN_CACHE_STRATEGY}" == "zero-install" ]]; then
+			output::info "- yarn cache is checked into source control and cannot be cached"
+		elif [[ "${YARN_CACHE_STRATEGY}" == "mirror" ]]; then
+			output::info "- yarn cache"
+		fi
 	fi
 	cache::save_signature "${CACHE_DIR}"
 	build_data::set_duration "save_cache_time" "${cache_build_start_time}"
@@ -606,6 +628,10 @@ fi
 
 build_data::set_string "build_step" "cleanup-script"
 package_manager::run_cleanup_script "${BUILD_DIR}"
+
+if [[ "${YARN_2}" == "true" ]]; then
+	package_managers::yarn::cleanup_berry "${CACHE_DIR}" "${YARN_CACHE_STRATEGY}"
+fi
 
 summarize_build() {
 	# shellcheck disable=SC2154 # set by environment::create_default_env

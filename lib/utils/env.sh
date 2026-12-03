@@ -11,8 +11,12 @@ __env_saved_flags="$-"
 __env_saved_pipefail="$(set +o | grep pipefail)"
 set -euo pipefail
 
-# Exports a setting the buildpack owns, silently overriding any value already in the environment
-# (matching the CNB).
+# Helpers for the environment the buildpack sets up: utils::env::override changes the build
+# environment (this buildpack's later steps), and utils::env::write_export passes variables on to
+# the buildpacks that run after this one.
+
+# Exports a setting the buildpack owns to the build environment, silently overriding any value
+# already in it (matching the CNB).
 #
 # Usage:
 # ```
@@ -20,6 +24,25 @@ set -euo pipefail
 # ```
 function utils::env::override() {
 	export "${1}=${2}"
+}
+
+# Exports the given variables to the buildpacks that run after this one, using the same file as
+# environment::write_export. Does nothing if the buildpack directory isn't writable.
+#
+# Usage:
+# ```
+# utils::env::write_export "${BP_DIR}" YARN_ENABLE_GLOBAL_CACHE YARN_CACHE_FOLDER
+# ```
+function utils::env::write_export() {
+	local bp_dir="${1}"
+	shift
+
+	if [[ -w "${bp_dir}" ]]; then
+		local name
+		for name in "$@"; do
+			printf 'export %s=%q\n' "${name}" "${!name}" >>"${bp_dir}/export"
+		done
+	fi
 }
 
 # Restore the sourcing shell's original options (see preamble). errexit/nounset come from the

@@ -106,6 +106,332 @@ function package_managers::yarn::fail_if_yarn_production_env_set_on_berry() {
 	failure::emit failure
 }
 
+# Bump to discard every app's Yarn mirror on its next build.
+YARN_MIRROR_LAYER_VERSION="1"
+# Discard the mirror after this many builds so archives that are no longer needed don't
+# accumulate in it forever.
+YARN_MIRROR_MAX_CACHE_USAGE_COUNT=30
+
+# Prints the folder Yarn 2+ keeps the app's package archives in (`cacheFolder`). Read through Yarn,
+# rather than from `.yarnrc.yml`, so config vars (YARN_CACHE_FOLDER) and Yarn's default are
+# honored. Must run after Yarn is installed and its global cache is disabled, or Yarn 4+ reports
+# the global cache folder instead. A failure is classified as the buildpack's (matching the CNB).
+#
+# Usage:
+# ```
+# BERRY_CACHE_FOLDER=$(package_managers::yarn::berry_read_cache_folder "${BUILD_DIR}")
+# ```
+function package_managers::yarn::berry_read_cache_folder() {
+	local build_dir="${1}"
+	local cache_folder
+
+	# shellcheck disable=SC2310 # invoked in a condition so set -e is disabled inside
+	if ! cache_folder=$(package_managers::yarn::_berry_config_get "${build_dir}" cacheFolder); then
+		local -A failure
+		failure["id"]="yarn-get-cache-folder-config"
+		failure["classification"]="buildpack"
+		failure["detail"]=$(grep -m1 . <<<"${cache_folder}" || true)
+		failure["message"]=$(
+			cat <<-EOF
+				Failed to read configured Yarn cache directory
+
+				The Heroku Node.js buildpack was unable to read the configuration for the
+				Yarn cache directory.
+
+				\$ yarn config get cacheFolder
+				${cache_folder}
+			EOF
+		)
+		failure::emit failure
+	fi
+
+	echo "${cache_folder}"
+}
+
+# Prints the linker Yarn 2+ installs the app's dependencies with (`nodeLinker`): `pnp`,
+# `node-modules`, or `pnpm`. Read through Yarn, rather than from `.yarnrc.yml`, so config vars
+# (YARN_NODE_LINKER) and Yarn's default are honored. Failures are classified as the app's
+# (matching the CNB).
+#
+# Usage:
+# ```
+# BERRY_NODE_LINKER=$(package_managers::yarn::berry_read_node_linker "${BUILD_DIR}")
+# ```
+function package_managers::yarn::berry_read_node_linker() {
+	local build_dir="${1}"
+	local node_linker
+	local -A failure
+
+	# shellcheck disable=SC2310 # invoked in a condition so set -e is disabled inside
+	if ! node_linker=$(package_managers::yarn::_berry_config_get "${build_dir}" nodeLinker); then
+		failure["id"]="yarn-get-node-linker-config"
+		failure["classification"]="user"
+		failure["detail"]=$(grep -m1 . <<<"${node_linker}" || true)
+		failure["message"]=$(
+			cat <<-EOF
+				Failed to read Yarn's nodeLinker configuration
+
+				An unexpected value was encountered when trying to read Yarn's nodeLinker
+				configuration. This configuration is read using the command
+				'yarn config get nodeLinker'.
+
+				Suggestions:
+				- Ensure the above command runs locally.
+
+				\$ yarn config get nodeLinker
+				${node_linker}
+			EOF
+		)
+		failure::emit failure
+	fi
+
+	case "${node_linker}" in
+		pnp | node-modules | pnpm) ;;
+		*)
+			failure["id"]="yarn-unknown-node-linker"
+			failure["classification"]="user"
+			failure["detail"]="${node_linker}"
+			failure["message"]=$(
+				cat <<-EOF
+					Failed to parse Yarn's nodeLinker configuration
+
+					An unexpected value was encountered when trying to read Yarn's nodeLinker
+					configuration.
+					Expected - 'pnp', 'node-modules', or 'pnpm'
+					Actual   - '${node_linker}'
+
+					Suggestions:
+					- Run 'yarn config get nodeLinker' locally to check your 'nodeLinker' configuration.
+					- Set an explicit 'nodeLinker' configuration in .yarnrc.yml (https://yarnpkg.com/features/linkers)
+
+					If the issue persists and you think you found a bug in the buildpack, reproduce
+					the issue locally with a minimal example. Open an issue in the buildpack's
+					GitHub repository and include the details here:
+					https://github.com/heroku/heroku-buildpack-nodejs/issues
+				EOF
+			)
+			failure::emit failure
+			;;
+	esac
+
+	echo "${node_linker}"
+}
+
+# Runs `yarn config get <name>` in the app and prints the value. Yarn's stderr is kept out of the
+# value (so Node.js warnings don't end up in it) unless the command fails: then the output printed
+# is Yarn's stdout, where it reports config errors, followed by its stderr.
+function package_managers::yarn::_berry_config_get() {
+	local build_dir="${1}"
+	local name="${2}"
+	local stderr_file value
+	local exit_code=0
+	stderr_file=$(mktemp)
+
+	value=$(cd "${build_dir}" && yarn config get "${name}" 2>"${stderr_file}") || exit_code=$?
+	if ((exit_code != 0)); then
+		value=$(
+			echo "${value}"
+			cat "${stderr_file}"
+		)
+	fi
+	rm -f "${stderr_file}"
+
+	echo "${value}"
+	return "${exit_code}"
+}
+
+# Prints how Yarn 2+ dependencies are cached between builds (matching the CNB):
+# - `zero-install`: the app commits its cache folder (see berry_read_cache_folder), which holds
+#   every dependency, so Yarn installs from it as configured.
+# - `mirror`: dependencies are cached by the Yarn mirror (see _configure_berry_mirror).
+#
+# Usage:
+# ```
+# YARN_CACHE_STRATEGY=$(package_managers::yarn::berry_cache_strategy "${BERRY_CACHE_FOLDER}")
+# ```
+function package_managers::yarn::berry_cache_strategy() {
+	local cache_folder="${1}"
+
+	# shellcheck disable=SC2310 # invoked in a condition so set -e is disabled inside
+	if package_managers::yarn::berry_has_cache "${cache_folder}"; then
+		echo "zero-install"
+	else
+		echo "mirror"
+	fi
+}
+
+# Configures the environment Yarn 2+ installs, builds, and prunes with for the given cache
+# strategy (see berry_cache_strategy), and exports it to the buildpacks that run after this one.
+# Must run before the build cache is restored.
+#
+# Usage:
+# ```
+# package_managers::yarn::configure_berry "${BUILD_DIR}" "${CACHE_DIR}" "${BP_DIR}" "${YARN_CACHE_STRATEGY}" "${BERRY_NODE_LINKER}" "${BERRY_VERSION}"
+# ```
+function package_managers::yarn::configure_berry() {
+	local build_dir="${1}"
+	local cache_dir="${2}"
+	local bp_dir="${3}"
+	local cache_strategy="${4}"
+	local node_linker="${5}"
+	local yarn_version="${6}"
+
+	if [[ "${cache_strategy}" == "zero-install" ]]; then
+		utils::env::write_export "${bp_dir}" YARN_ENABLE_GLOBAL_CACHE
+		return 0
+	fi
+
+	if [[ "${node_linker}" == "pnp" ]]; then
+		# In Plug'n'Play mode Yarn resolves dependencies from the cache folder at runtime, so it
+		# must be inside the app to be included in the slug. `.pnp.cjs` stores locations relative
+		# to the app, and the app is built in a different directory than it runs in (/app).
+		utils::env::override "YARN_CACHE_FOLDER" "${build_dir}/.yarn/cache"
+	else
+		# The node-modules and pnpm linkers copy or link dependencies out of the cache folder, and
+		# the Yarn mirror caches them between builds, so the cache folder is per-build.
+		local cache_folder
+		cache_folder=$(mktemp -d -t yarncache.XXXXX)
+		utils::env::override "YARN_CACHE_FOLDER" "${cache_folder}"
+	fi
+
+	package_managers::yarn::_configure_berry_mirror "${cache_dir}" "${yarn_version%%.*}"
+
+	utils::env::write_export "${bp_dir}" YARN_ENABLE_GLOBAL_CACHE YARN_ENABLE_MIRROR YARN_GLOBAL_FOLDER YARN_CACHE_FOLDER
+}
+
+# Removes Yarn cache layers from the build cache that the given cache strategy doesn't use (for
+# example, the mirror once an app commits its cache), so they don't take up space in it. Runs for
+# every build, whichever package manager it uses.
+#
+# Usage:
+# ```
+# package_managers::yarn::remove_unused_cache_layers "${CACHE_DIR}" "${YARN_CACHE_STRATEGY}"
+# ```
+function package_managers::yarn::remove_unused_cache_layers() {
+	local cache_dir="${1}"
+	local cache_strategy="${2}"
+
+	if [[ "${cache_strategy}" != "mirror" ]]; then
+		local mirror_dir
+		mirror_dir=$(package_managers::yarn::_berry_mirror_dir "${cache_dir}")
+		rm -rf "${mirror_dir}" "${mirror_dir}.json"
+	fi
+}
+
+# Cleans up after every step that may run Yarn 2+ (install, build and cleanup scripts, prune).
+#
+# Usage:
+# ```
+# package_managers::yarn::cleanup_berry "${CACHE_DIR}" "${YARN_CACHE_STRATEGY}"
+# ```
+function package_managers::yarn::cleanup_berry() {
+	local cache_dir="${1}"
+	local cache_strategy="${2}"
+
+	if [[ "${cache_strategy}" == "mirror" ]]; then
+		local mirror_dir
+		mirror_dir=$(package_managers::yarn::_berry_mirror_dir "${cache_dir}")
+		package_managers::yarn::cleanup_berry_global_folder "${mirror_dir}"
+	fi
+}
+
+# Configures Yarn 2+ to save every package archive it fetches to a mirror in the build cache, and
+# to read archives from it before downloading them. Yarn stores the mirror in the `cache` folder
+# of its global folder, so the global folder is pointed at a directory in the build cache. The
+# cache folder (YARN_CACHE_FOLDER) is then just a per-build output. The mirror is independent of
+# NODE_MODULES_CACHE, the cache signature, and cacheDirectories.
+#
+# The mirror is discarded when its metadata is missing or invalid, when the Yarn major version or
+# YARN_MIRROR_LAYER_VERSION changes, or once it has been used for
+# YARN_MIRROR_MAX_CACHE_USAGE_COUNT builds.
+#
+# Usage:
+# ```
+# package_managers::yarn::_configure_berry_mirror "${CACHE_DIR}" "4"
+# ```
+function package_managers::yarn::_configure_berry_mirror() {
+	local cache_dir="${1}"
+	local yarn_major_version="${2}"
+	local mirror_dir
+	mirror_dir=$(package_managers::yarn::_berry_mirror_dir "${cache_dir}")
+	local status="empty"
+	local usage_count=0
+
+	if [[ -d "${mirror_dir}" ]]; then
+		# Prints the status and the number of builds the mirror has been used for. Prints nothing
+		# when the metadata is missing or isn't JSON.
+		local state
+		state=$(
+			jq --raw-output \
+				--arg yarn_major_version "${yarn_major_version}" \
+				--arg layer_version "${YARN_MIRROR_LAYER_VERSION}" \
+				--argjson max_cache_usage_count "${YARN_MIRROR_MAX_CACHE_USAGE_COUNT}" \
+				'if (.cache_usage_count | type) != "number"
+					or (.yarn_major_version | type) != "string"
+					or (.layer_version | type) != "string" then "invalid 0"
+				elif .yarn_major_version == $yarn_major_version
+					and .layer_version == $layer_version
+					and .cache_usage_count < $max_cache_usage_count then "restored \(.cache_usage_count | floor)"
+				else "cleared 0" end' \
+				"${mirror_dir}.json" 2>/dev/null || true
+		)
+		read -r status usage_count <<<"${state:-invalid 0}"
+		if [[ "${status}" != "restored" ]]; then
+			rm -rf "${mirror_dir}"
+		fi
+	fi
+	build_data::set_string "yarn_mirror_status" "${status}"
+
+	mkdir -p "${mirror_dir}"
+	jq --null-input \
+		--argjson cache_usage_count "$((usage_count + 1))" \
+		--arg yarn_major_version "${yarn_major_version}" \
+		--arg layer_version "${YARN_MIRROR_LAYER_VERSION}" \
+		'{$cache_usage_count, $yarn_major_version, $layer_version}' >"${mirror_dir}.json"
+
+	utils::env::override "YARN_ENABLE_MIRROR" "true"
+	utils::env::override "YARN_GLOBAL_FOLDER" "${mirror_dir}"
+}
+
+# Succeeds if _configure_berry_mirror restored the Yarn mirror from the build cache, i.e. its
+# metadata shows it's being used for more than one build.
+#
+# Usage:
+# ```
+# package_managers::yarn::berry_mirror_restored "${CACHE_DIR}"
+# ```
+function package_managers::yarn::berry_mirror_restored() {
+	local cache_dir="${1}"
+	local mirror_dir
+	mirror_dir=$(package_managers::yarn::_berry_mirror_dir "${cache_dir}")
+	jq --exit-status '.cache_usage_count > 1' "${mirror_dir}.json" &>/dev/null
+}
+
+function package_managers::yarn::_berry_mirror_dir() {
+	local cache_dir="${1}"
+	echo "${cache_dir}/layers/heroku_nodejs/yarn_mirror"
+}
+
+# Yarn stores data other than the mirror in its global folder (such as registry metadata), which
+# shouldn't accumulate in the build cache. Removes everything except the mirror (`cache`).
+# Cleanup failures warn rather than fail the build.
+#
+# Usage:
+# ```
+# package_managers::yarn::cleanup_berry_global_folder "${YARN_GLOBAL_FOLDER}"
+# ```
+function package_managers::yarn::cleanup_berry_global_folder() {
+	local global_folder="${1}"
+
+	if ! find "${global_folder}" -mindepth 1 -maxdepth 1 ! -name cache -exec rm -rf {} + 2>/dev/null; then
+		output::warning <<-EOF
+			Unable to clean up the Yarn global folder
+
+			Files other than the Yarn mirror may be kept in the build cache.
+		EOF
+	fi
+}
+
 # Yarn 2+ (aka: "berry") is hosted under a different npm package so we need to do some
 # extra checking to determine the correct package name.
 function package_managers::yarn::_determine_package_name() {
@@ -410,14 +736,15 @@ function package_managers::yarn::_match_classic_registry_404() {
 
 # Usage:
 # ```
-# package_managers::yarn::yarn2_install_dependencies "${BUILD_DIR}" "${YARN_ZERO_INSTALL}"
+# package_managers::yarn::yarn2_install_dependencies "${BUILD_DIR}" "${YARN_CACHE_STRATEGY}" "${BERRY_CACHE_FOLDER}"
 # ```
 function package_managers::yarn::yarn2_install_dependencies() {
 	local build_dir="${1:-}"
-	local zero_install="${2:-false}"
+	local cache_strategy="${2:-}"
+	local cache_folder="${3}"
 
 	local install_args=(install --immutable)
-	if [[ "${zero_install}" == "true" ]]; then
+	if [[ "${cache_strategy}" == "zero-install" ]]; then
 		# The committed cache must already hold exactly the archives yarn.lock needs, so fail
 		# rather than fetch missing archives or remove unused ones (matching the CNB).
 		install_args+=(--immutable-cache)
@@ -456,7 +783,7 @@ function package_managers::yarn::yarn2_install_dependencies() {
 			# cross-cutting git-layer failure (every package manager shells out to git), so it
 			# is classified before the Berry-specific matcher below.
 			failure::emit failure
-		elif package_managers::yarn::_handle_yarn_berry_install_failure "${log_file}" failure; then
+		elif package_managers::yarn::_handle_yarn_berry_install_failure "${log_file}" "${cache_folder#"${build_dir}/"}" failure; then
 			# The classifier fills `failure` by nameref and returns 0 on a match. It is invoked
 			# directly in the `elif` condition (not wrapped in `$(...)`) so its writes survive — a
 			# command substitution runs in a subshell where the nameref updates would be lost.
@@ -489,15 +816,17 @@ function package_managers::yarn::yarn2_install_dependencies() {
 #
 # Input:
 #   $1  path to a log file containing the captured output of the failed yarn command
-#   $2  name of an associative array to fill (see failure::emit for its fields)
+#   $2  the app's Yarn cache folder (`cacheFolder`), relative to the app when it's inside it
+#   $3  name of an associative array to fill (see failure::emit for its fields)
 # Returns 0 and fills the array when a known failure mode is recognised; returns 1 and leaves
 # the array untouched otherwise. Has no side effects: it does not write build data, print to
 # the build log, or exit. Detail is set to the Berry YN-code plus the first descriptive
 # framed error line, giving observability a precise discriminator within each failure bucket.
 function package_managers::yarn::_handle_yarn_berry_install_failure() {
 	local log_file="${1}"
+	local cache_folder="${2}"
 	# shellcheck disable=SC2178 # nameref alias to the caller's associative array, not a string
-	local -n __failure="${2}"
+	local -n __failure="${3}"
 
 	# YN0028 — Berry refuses to modify yarn.lock under `--immutable`. Emitted from
 	# @yarnpkg/core's install report when the resolution step would have written a new
@@ -549,7 +878,7 @@ function package_managers::yarn::_handle_yarn_berry_install_failure() {
 				cache:
 
 				\$ yarn install
-				\$ git add .yarn/cache
+				\$ git add ${cache_folder}
 				\$ git commit -m "Updated Yarn cache"
 				\$ git push heroku main
 			EOF
@@ -783,7 +1112,7 @@ function package_managers::yarn::_prune_berry_devdependencies() {
 	build_data::set_duration "prune_dev_dependencies_time" "${start}"
 
 	# shellcheck disable=SC2310 # invoked in a condition so set -e is disabled inside; a false result just skips the cache cleanup
-	if package_managers::yarn::_berry_node_modules_enabled "${build_dir}"; then
+	if package_managers::yarn::berry_node_modules_enabled "${build_dir}"; then
 		output::info "Removing local yarn cache to reduce slug size"
 		rm -rf "${build_dir}/.yarn/cache"
 	fi
@@ -839,12 +1168,11 @@ function package_managers::yarn::berry_has_release_script() {
 	[[ -n "${yarn_path}" && "${yarn_path}" != "null" ]] && [[ -f "${build_dir}/${yarn_path}" ]]
 }
 
-# Succeeds if the app's Yarn cache is committed (zero-install): the cache folder has non-hidden
-# files. Hidden files are ignored (matching the CNB) so a placeholder like `.gitkeep` in an otherwise
+# Succeeds if the given Yarn cache folder is committed (zero-install): it has non-hidden files.
+# Hidden files are ignored (matching the CNB) so a placeholder like `.gitkeep` in an otherwise
 # gitignored cache isn't mistaken for a committed cache.
 function package_managers::yarn::berry_has_cache() {
-	local build_dir="${1}"
-	local yarn_cache="${build_dir}/.yarn/cache"
+	local yarn_cache="${1}"
 	# shellcheck disable=SC2312 # the boolean test only cares whether a file was found; masking find's exit is intentional
 	[[ -d "${yarn_cache}" ]] && [[ -n "$(find "${yarn_cache}" -mindepth 1 -maxdepth 1 ! -name '.*' -print -quit 2>/dev/null)" ]]
 }
@@ -965,16 +1293,7 @@ function package_managers::yarn::fail_missing_yarn_vendor() {
 	fi
 }
 
-function package_managers::yarn::berry_use_app_cache() {
-	local build_dir="${1}"
-	# shellcheck disable=SC2310 # invoked in a condition so set -e is disabled inside (matches pre-migration behavior)
-	if package_managers::yarn::berry_has_cache "${build_dir}" || ! package_managers::yarn::_berry_node_modules_enabled "${build_dir}"; then
-		return
-	fi
-	false
-}
-
-function package_managers::yarn::_berry_node_modules_enabled() {
+function package_managers::yarn::berry_node_modules_enabled() {
 	local build_dir="${1}"
 	local node_linker
 

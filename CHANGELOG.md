@@ -4,6 +4,7 @@
 
 - Yarn 2+ zero-install apps are now installed with `--immutable-cache` again, so the build fails if the committed Yarn cache doesn't contain exactly the packages in `yarn.lock`. A Yarn cache folder that only contains hidden files (such as `.gitkeep`) is no longer treated as a committed cache. ([#XXXX](https://github.com/heroku/heroku-buildpack-nodejs/pull/XXXX))
 - Yarn 4+ dependencies are now cached between builds, and Plug'n'Play apps without a committed cache now include their dependencies in the slug. Previously Yarn 4's global cache was used, which ignored the buildpack's cache folder. ([#XXXX](https://github.com/heroku/heroku-buildpack-nodejs/pull/XXXX))
+- Yarn 2+ dependencies are now cached in a mirror that only exists at build time, so apps using the `node-modules` linker no longer include Yarn's package archives in the slug. The mirror is kept between builds even when `NODE_MODULES_CACHE=false` is set or `cacheDirectories` is set in `package.json`. The first build after this change installs dependencies without a cache. ([#XXXX](https://github.com/heroku/heroku-buildpack-nodejs/pull/XXXX))
 
 ## [v380] - 2026-11-19
 

@@ -63,7 +63,7 @@ cache::get_cache_directories() {
 	fi
 }
 
-# YARN, YARN_ZERO_INSTALL, PNPM, and USE_NPM_INSTALL are globals set by the caller (bin/compile).
+# YARN, YARN_2, PNPM, and USE_NPM_INSTALL are globals set by the caller (bin/compile).
 # shellcheck disable=SC2154
 cache::restore_default_cache_directories() {
 	local build_dir=${1:-}
@@ -73,8 +73,9 @@ cache::restore_default_cache_directories() {
 	local pnpm_cache_dir=${5:-}
 
 	if [[ "${YARN}" == "true" ]]; then
-		if [[ "${YARN_ZERO_INSTALL}" == "true" ]]; then
-			output::info "- yarn cache is checked into source control and cannot be cached"
+		if [[ "${YARN_2}" == "true" ]]; then
+			# Yarn 2+ dependencies are cached separately and reported by bin/compile
+			:
 		elif [[ -e "${cache_dir}/node/cache/yarn" ]]; then
 			rm -rf "${yarn_cache_dir}"
 			mkdir -p "$(dirname "${yarn_cache_dir}")"
@@ -126,7 +127,7 @@ cache::restore_default_cache_directories() {
 	fi
 }
 
-# PNPM is a global set by the caller (bin/compile).
+# PNPM and YARN_2 are globals set by the caller (bin/compile).
 # shellcheck disable=SC2154
 cache::restore_custom_cache_directories() {
 	local cache_directories cachepath
@@ -141,6 +142,8 @@ cache::restore_custom_cache_directories() {
 	for cachepath in "${cache_directories[@]}"; do
 		if [[ "${PNPM}" == "true" ]] && [[ "${cachepath}" =~ ^node_modules(/|$) ]]; then
 			output::info "- ${cachepath} (skipping because pnpm is used)"
+		elif [[ "${YARN_2}" == "true" ]] && [[ "${cachepath}" =~ ^\.yarn/cache(/|$) ]]; then
+			output::info "- ${cachepath} (skipping because Yarn dependencies are cached separately)"
 		elif [[ -e "${build_dir}/${cachepath}" ]]; then
 			output::info "- ${cachepath} (exists - skipping)"
 		else
@@ -171,7 +174,7 @@ cache::clear_cache() {
 	mkdir -p "${cache_dir}/node/cache"
 }
 
-# YARN, YARN_ZERO_INSTALL, YARN_2, PNPM, and USE_NPM_INSTALL are globals set by the caller (bin/compile).
+# YARN, YARN_2, PNPM, and USE_NPM_INSTALL are globals set by the caller (bin/compile).
 # shellcheck disable=SC2154
 cache::save_default_cache_directories() {
 	local build_dir=${1:-}
@@ -181,27 +184,12 @@ cache::save_default_cache_directories() {
 	local pnpm_cache_dir=${5:-}
 
 	if [[ "${YARN}" == "true" ]]; then
-		if [[ -d "${yarn_cache_dir}" ]]; then
-			if [[ "${YARN_ZERO_INSTALL}" == "true" ]]; then
-				output::info "- yarn cache is checked into source control and cannot be cached"
-			elif [[ "${YARN_2}" == "true" ]]; then
-				# For improved performance, we copy using hard links if possible. This
-				# requires that the yarn cache and build cache directories are on the
-				# same filesystem mount — which is the case for standard builds but not
-				# Heroku CI or build-in-app-dir.
-				local yarn_cache_fs cache_fs
-				yarn_cache_fs=$(df --output=target "${yarn_cache_dir}" 2>/dev/null | tail -n1)
-				cache_fs=$(df --output=target "${cache_dir}" 2>/dev/null | tail -n1)
-				if [[ "${yarn_cache_fs}" == "${cache_fs}" && -n "${yarn_cache_fs}" ]]; then
-					cp -RTf --no-dereference --link "${yarn_cache_dir}" "${cache_dir}/node/cache/yarn"
-				else
-					cp -RTf "${yarn_cache_dir}" "${cache_dir}/node/cache/yarn"
-				fi
-				output::info "- yarn cache"
-			else
-				mv "${yarn_cache_dir}" "${cache_dir}/node/cache/yarn"
-				output::info "- yarn cache"
-			fi
+		if [[ "${YARN_2}" == "true" ]]; then
+			# Yarn 2+ dependencies are cached separately and reported by bin/compile
+			:
+		elif [[ -d "${yarn_cache_dir}" ]]; then
+			mv "${yarn_cache_dir}" "${cache_dir}/node/cache/yarn"
+			output::info "- yarn cache"
 		fi
 	elif [[ "${PNPM}" == "true" ]]; then
 		if [[ -d "${pnpm_cache_dir}" ]]; then
@@ -240,7 +228,7 @@ cache::save_default_cache_directories() {
 	build_data::set_raw "has_custom_cache_dirs" "false"
 }
 
-# PNPM is a global set by the caller (bin/compile).
+# PNPM and YARN_2 are globals set by the caller (bin/compile).
 # shellcheck disable=SC2154
 cache::save_custom_cache_directories() {
 	local cache_directories cachepath
@@ -255,6 +243,8 @@ cache::save_custom_cache_directories() {
 	for cachepath in "${cache_directories[@]}"; do
 		if [[ "${PNPM}" == "true" ]] && [[ "${cachepath}" =~ ^node_modules(/|$) ]]; then
 			output::info "- ${cachepath} (skipping because pnpm is used)"
+		elif [[ "${YARN_2}" == "true" ]] && [[ "${cachepath}" =~ ^\.yarn/cache(/|$) ]]; then
+			output::info "- ${cachepath} (skipping because Yarn dependencies are cached separately)"
 		elif [[ -e "${build_dir}/${cachepath}" ]]; then
 			output::info "- ${cachepath}"
 			mkdir -p "${cache_dir}/node/cache/${cachepath}"

@@ -1,0 +1,21 @@
+{
+  "name": "yarn-4-with-cache-directories",
+  "version": "1.0.0",
+  "main": "index.js",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "16.11.26",
+    "uuid": "9.0.0"
+  },
+  "dependencies": {
+    "echo-cli": "2.0.0"
+  },
+  "scripts": {
+    "build": "echo-cli Build script check && mkdir -p build-output && touch build-output/artifact"
+  },
+  "packageManager": "yarn@4.1.1",
+  "cacheDirectories": [
+    ".yarn/cache",
+    "build-output"
+  ]
+}

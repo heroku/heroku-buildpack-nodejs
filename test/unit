@@ -389,6 +389,329 @@ testGetYarnMajorVersionNoVersion() {
 	rm -rf "${build_dir}"
 }
 
+testConfigureBerryMirrorRestoreStatus() {
+	local cache_dir capture mirror_dir
+	cache_dir=$(mktemp -d)
+	capture=$(mktemp)
+	mirror_dir="${cache_dir}/layers/heroku_nodejs/yarn_mirror"
+
+	# Prints the recorded mirror status and the usage count written for this build.
+	configure() {
+		(
+			build_data::set_string() { echo "$2" >"${capture}"; }
+			package_managers::yarn::_configure_berry_mirror "${cache_dir}" "4"
+		)
+		echo "$(cat "${capture}") $(jq .cache_usage_count "${mirror_dir}.json")"
+	}
+
+	assertEquals "no mirror" "empty 1" "$(configure)"
+
+	rm -f "${mirror_dir}.json"
+	assertEquals "missing metadata" "invalid 1" "$(configure)"
+
+	local metadata expected
+	while IFS='|' read -r metadata expected; do
+		mkdir -p "${mirror_dir}"
+		printf '%s' "${metadata}" >"${mirror_dir}.json"
+		assertEquals "metadata <${metadata}>" "${expected}" "$(configure)"
+	done <<-'EOF'
+		|invalid 1
+		not json|invalid 1
+		[]|invalid 1
+		{"cache_usage_count":"3","yarn_major_version":"4","layer_version":"1"}|invalid 1
+		{"cache_usage_count":3,"yarn_major_version":4,"layer_version":"1"}|invalid 1
+		{"cache_usage_count":3,"yarn_major_version":"4"}|invalid 1
+		{"cache_usage_count":3,"yarn_major_version":"4","layer_version":"1"}|restored 4
+		{"cache_usage_count":3.0,"yarn_major_version":"4","layer_version":"1"}|restored 4
+		{"cache_usage_count":29,"yarn_major_version":"4","layer_version":"1"}|restored 30
+		{"cache_usage_count":30,"yarn_major_version":"4","layer_version":"1"}|cleared 1
+		{"cache_usage_count":3,"yarn_major_version":"3","layer_version":"1"}|cleared 1
+		{"cache_usage_count":3,"yarn_major_version":"4","layer_version":"0"}|cleared 1
+	EOF
+
+	rm -rf "${cache_dir}" "${capture}"
+}
+
+testConfigureBerryMirror() {
+	local cache_dir capture out mirror_dir
+	cache_dir=$(mktemp -d)
+	capture=$(mktemp)
+	mirror_dir="${cache_dir}/layers/heroku_nodejs/yarn_mirror"
+
+	configure() {
+		(
+			build_data::set_string() { echo "$1=$2" >>"${capture}"; }
+			unset YARN_ENABLE_MIRROR YARN_GLOBAL_FOLDER
+			package_managers::yarn::_configure_berry_mirror "${cache_dir}" "$1" 2>&1
+			bash -c 'echo "env=${YARN_ENABLE_MIRROR},${YARN_GLOBAL_FOLDER}"'
+		)
+	}
+
+	# First build
+	out=$(configure "4")
+	assertEquals "env=true,${mirror_dir}" "${out}"
+	assertEquals "yarn_mirror_status=empty" "$(tail -n1 "${capture}")"
+	assertFalse "not restored" "package_managers::yarn::berry_mirror_restored ${cache_dir}"
+	assertEquals '{"cache_usage_count":1,"yarn_major_version":"4","layer_version":"1"}' "$(jq -c . "${mirror_dir}.json")"
+
+	# Restored on the next build, keeping its contents
+	mkdir -p "${mirror_dir}/cache"
+	touch "${mirror_dir}/cache/foo-npm-1.0.0-abc-10c0.zip"
+	out=$(configure "4")
+	assertEquals "env=true,${mirror_dir}" "${out}"
+	assertEquals "yarn_mirror_status=restored" "$(tail -n1 "${capture}")"
+	assertTrue "restored" "package_managers::yarn::berry_mirror_restored ${cache_dir}"
+	assertEquals "2" "$(jq .cache_usage_count "${mirror_dir}.json")"
+	assertTrue "mirror contents kept" "[[ -f ${mirror_dir}/cache/foo-npm-1.0.0-abc-10c0.zip ]]"
+
+	# Cleared when the Yarn major version changes
+	out=$(configure "3")
+	assertEquals "env=true,${mirror_dir}" "${out}"
+	assertEquals "yarn_mirror_status=cleared" "$(tail -n1 "${capture}")"
+	assertFalse "not restored" "package_managers::yarn::berry_mirror_restored ${cache_dir}"
+	assertEquals '{"cache_usage_count":1,"yarn_major_version":"3","layer_version":"1"}' "$(jq -c . "${mirror_dir}.json")"
+	assertTrue "mirror contents removed" "[[ ! -e ${mirror_dir}/cache ]]"
+
+	# Cleared when the metadata is invalid
+	mkdir -p "${mirror_dir}/cache"
+	echo "not json" >"${mirror_dir}.json"
+	out=$(configure "3")
+	assertEquals "env=true,${mirror_dir}" "${out}"
+	assertEquals "yarn_mirror_status=invalid" "$(tail -n1 "${capture}")"
+	assertEquals "1" "$(jq .cache_usage_count "${mirror_dir}.json")"
+	assertTrue "mirror contents removed" "[[ ! -e ${mirror_dir}/cache ]]"
+
+	rm -rf "${cache_dir}" "${capture}"
+}
+
+testCleanupBerryGlobalFolder() {
+	local global_folder out
+	global_folder=$(mktemp -d)
+	mkdir -p "${global_folder}/cache" "${global_folder}/index/ab" "${global_folder}/metadata/npm"
+	touch "${global_folder}/cache/foo-npm-1.0.0-abc-10c0.zip" "${global_folder}/.some-file"
+
+	out=$(package_managers::yarn::cleanup_berry_global_folder "${global_folder}" 2>&1)
+
+	assertEquals "" "${out}"
+	assertEquals "cache" "$(ls -A "${global_folder}")"
+	assertEquals "foo-npm-1.0.0-abc-10c0.zip" "$(ls -A "${global_folder}/cache")"
+	rm -rf "${global_folder}"
+}
+
+testBerryReadCacheFolder() {
+	local build_dir
+	build_dir=$(mktemp -d)
+	yarn() {
+		[[ "$*" == "config get cacheFolder" ]] || return 1
+		echo "${PWD}/.yarn/cache"
+		echo "(node:1) ExperimentalWarning: something" >&2
+	}
+
+	assertEquals "${build_dir}/.yarn/cache" "$(package_managers::yarn::berry_read_cache_folder "${build_dir}" 2>/dev/null)"
+
+	unset -f yarn
+	rm -rf "${build_dir}"
+}
+
+testBerryReadCacheFolderFailure() {
+	local out capture build_dir
+	capture=$(mktemp)
+	build_dir=$(mktemp -d)
+	yarn() {
+		echo "Usage Error: Unrecognized or legacy configuration settings found: foo"
+		echo "(node:1) ExperimentalWarning: something" >&2
+		return 1
+	}
+
+	_capture_node_fail out "${capture}" package_managers::yarn::berry_read_cache_folder "${build_dir}"
+
+	assertContains "${out}" "Failed to read configured Yarn cache directory"
+	assertContains "${out}" "Usage Error: Unrecognized or legacy configuration settings found: foo"
+	assertContains "${out}" "ExperimentalWarning: something"
+	assertContains "$(cat "${capture}")" "failure=yarn-get-cache-folder-config"
+	assertContains "$(cat "${capture}")" "failure_classification=buildpack"
+	assertContains "$(cat "${capture}")" "failure_detail=Usage Error: Unrecognized or legacy configuration settings found: foo"
+
+	unset -f yarn
+	rm -rf "${capture}" "${build_dir}"
+}
+
+testBerryReadNodeLinker() {
+	local build_dir linker
+	build_dir=$(mktemp -d)
+	yarn() {
+		[[ "$*" == "config get nodeLinker" ]] || return 1
+		echo "${linker}"
+	}
+
+	for linker in pnp node-modules pnpm; do
+		assertEquals "${linker}" "$(package_managers::yarn::berry_read_node_linker "${build_dir}")"
+	done
+
+	unset -f yarn
+	rm -rf "${build_dir}"
+}
+
+testBerryReadNodeLinkerFailure() {
+	local out capture build_dir
+	capture=$(mktemp)
+	build_dir=$(mktemp -d)
+	yarn() {
+		echo "Usage Error: Couldn't find a configuration settings named \"nodeLinker\""
+		return 1
+	}
+
+	_capture_node_fail out "${capture}" package_managers::yarn::berry_read_node_linker "${build_dir}"
+
+	assertContains "${out}" "Failed to read Yarn's nodeLinker configuration"
+	assertContains "${out}" "Couldn't find a configuration settings named"
+	assertContains "$(cat "${capture}")" "failure=yarn-get-node-linker-config"
+	assertContains "$(cat "${capture}")" "failure_classification=user"
+
+	unset -f yarn
+	rm -rf "${capture}" "${build_dir}"
+}
+
+testBerryReadNodeLinkerUnknown() {
+	local out capture build_dir
+	capture=$(mktemp)
+	build_dir=$(mktemp -d)
+	yarn() { echo "pnpify"; }
+
+	_capture_node_fail out "${capture}" package_managers::yarn::berry_read_node_linker "${build_dir}"
+
+	assertContains "${out}" "Failed to parse Yarn's nodeLinker configuration"
+	assertContains "${out}" "Actual   - 'pnpify'"
+	assertContains "${out}" "https://yarnpkg.com/features/linkers"
+	assertContains "${out}" "https://github.com/heroku/heroku-buildpack-nodejs/issues"
+	assertContains "$(cat "${capture}")" "failure=yarn-unknown-node-linker"
+	assertContains "$(cat "${capture}")" "failure_classification=user"
+	assertContains "$(cat "${capture}")" "failure_detail=pnpify"
+
+	unset -f yarn
+	rm -rf "${capture}" "${build_dir}"
+}
+
+testBerryCacheStrategy() {
+	local cache_folder
+	cache_folder="$(mktemp -d)/cache"
+
+	assertEquals "no cache folder" "mirror" "$(package_managers::yarn::berry_cache_strategy "${cache_folder}")"
+	mkdir -p "${cache_folder}"
+	touch "${cache_folder}/.gitkeep"
+	assertEquals "hidden files only" "mirror" "$(package_managers::yarn::berry_cache_strategy "${cache_folder}")"
+	touch "${cache_folder}/foo-npm-1.0.0-abc-10c0.zip"
+	assertEquals "committed cache" "zero-install" "$(package_managers::yarn::berry_cache_strategy "${cache_folder}")"
+
+	rm -rf "$(dirname "${cache_folder}")"
+}
+
+testConfigureBerry() {
+	local build_dir cache_dir bp_dir
+	build_dir=$(mktemp -d)
+	cache_dir=$(mktemp -d)
+	bp_dir=$(mktemp -d)
+
+	# Prints the exported cache folder, mirror, and global cache settings.
+	configure() {
+		: >"${bp_dir}/export"
+		(
+			build_data::set_string() { :; }
+			unset YARN_CACHE_FOLDER YARN_ENABLE_MIRROR YARN_GLOBAL_FOLDER
+			export YARN_ENABLE_GLOBAL_CACHE=false
+			package_managers::yarn::configure_berry "${build_dir}" "${cache_dir}" "${bp_dir}" "$1" "$2" "4.1.1"
+		)
+		(
+			unset YARN_CACHE_FOLDER YARN_ENABLE_MIRROR YARN_ENABLE_GLOBAL_CACHE
+			source "${bp_dir}/export"
+			echo "${YARN_CACHE_FOLDER:-}|${YARN_ENABLE_MIRROR:-}|${YARN_ENABLE_GLOBAL_CACHE}"
+		)
+	}
+
+	assertEquals "pnp" "${build_dir}/.yarn/cache|true|false" "$(configure mirror pnp)"
+	assertContains "node-modules" "$(configure mirror node-modules)" "/yarncache."
+	assertContains "pnpm" "$(configure mirror pnpm)" "/yarncache."
+	assertEquals "zero-install" "||false" "$(configure zero-install pnp)"
+
+	rm -rf "${build_dir}" "${cache_dir}" "${bp_dir}"
+}
+
+testRemoveUnusedCacheLayers() {
+	local cache_dir mirror_dir strategy
+	cache_dir=$(mktemp -d)
+	mirror_dir="${cache_dir}/layers/heroku_nodejs/yarn_mirror"
+
+	for strategy in mirror zero-install ""; do
+		mkdir -p "${mirror_dir}/cache"
+		echo "{}" >"${mirror_dir}.json"
+		package_managers::yarn::remove_unused_cache_layers "${cache_dir}" "${strategy}"
+		if [[ "${strategy}" == "mirror" ]]; then
+			assertTrue "mirror kept" "[[ -d ${mirror_dir}/cache && -f ${mirror_dir}.json ]]"
+		else
+			assertTrue "mirror removed for <${strategy}>" "[[ ! -e ${mirror_dir} && ! -e ${mirror_dir}.json ]]"
+		fi
+	done
+
+	rm -rf "${cache_dir}"
+}
+
+testCleanupBerry() {
+	local cache_dir mirror_dir
+	cache_dir=$(mktemp -d)
+	mirror_dir="${cache_dir}/layers/heroku_nodejs/yarn_mirror"
+	mkdir -p "${mirror_dir}/cache" "${mirror_dir}/metadata"
+
+	package_managers::yarn::cleanup_berry "${cache_dir}" "zero-install"
+	assertTrue "not cleaned up for zero-install" "[[ -d ${mirror_dir}/metadata ]]"
+
+	package_managers::yarn::cleanup_berry "${cache_dir}" "mirror"
+	assertEquals "cache" "$(ls -A "${mirror_dir}")"
+
+	rm -rf "${cache_dir}"
+}
+
+testEnvWriteExport() {
+	local bp_dir
+	bp_dir=$(mktemp -d)
+	echo 'export NODE_HOME="/app/.heroku/node"' >"${bp_dir}/export"
+
+	(
+		export YARN_ENABLE_MIRROR="true" YARN_GLOBAL_FOLDER="/tmp/a dir/yarn_mirror"
+		utils::env::write_export "${bp_dir}" YARN_ENABLE_MIRROR YARN_GLOBAL_FOLDER
+	)
+
+	assertEquals 'export NODE_HOME="/app/.heroku/node"' "$(head -n1 "${bp_dir}/export")"
+	assertEquals "true|/tmp/a dir/yarn_mirror" "$(
+		unset YARN_ENABLE_MIRROR YARN_GLOBAL_FOLDER
+		source "${bp_dir}/export"
+		echo "${YARN_ENABLE_MIRROR}|${YARN_GLOBAL_FOLDER}"
+	)"
+	rm -rf "${bp_dir}"
+}
+
+testCustomCacheDirectoriesSkipYarnCacheForBerry() {
+	local build_dir cache_dir out
+	build_dir=$(mktemp -d)
+	cache_dir=$(mktemp -d)
+	mkdir -p "${build_dir}/.yarn/cache" "${build_dir}/.next/cache" "${cache_dir}/node/cache/.yarn/cache"
+
+	out=$(
+		source "$(pwd)/lib/cache.sh"
+		build_data::set_raw() { :; }
+		PNPM=false YARN_2=true
+		cache::save_custom_cache_directories "${build_dir}" "${cache_dir}" "" "$(printf '.yarn/cache\n.next/cache')"
+		rm -rf "${build_dir}/.yarn/cache"
+		cache::restore_custom_cache_directories "${build_dir}" "${cache_dir}" "" ".yarn/cache"
+	)
+
+	assertContains "${out}" "- .yarn/cache (skipping because Yarn dependencies are cached separately)"
+	assertContains "${out}" "- .next/cache"
+	assertNotContains "${out}" "- .yarn/cache (exists"
+	assertTrue "custom directory saved" "[[ -d ${cache_dir}/node/cache/.next/cache ]]"
+	assertTrue "yarn cache not restored" "[[ ! -e ${build_dir}/.yarn/cache ]]"
+	rm -rf "${build_dir}" "${cache_dir}"
+}
+
 testMultipleLockfilesFixStepsTwoManagers() {
 	local expected
 	expected="$(
@@ -1321,7 +1644,7 @@ testHandleYarnInstallFlatmapStream() {
 
 testHandleYarnBerryInstallLockfileOutOfSync() {
 	local -A result
-	package_managers::yarn::_handle_yarn_berry_install_failure "$(pwd)/test/unit-fixtures/yarn-failures/berry-lockfile-out-of-sync.log" result
+	package_managers::yarn::_handle_yarn_berry_install_failure "$(pwd)/test/unit-fixtures/yarn-failures/berry-lockfile-out-of-sync.log" ".yarn/cache" result
 	assertEquals "classifier should return 0 on a match" "0" "$?"
 	# Preserve the legacy failure slug so Honeycomb dashboards keep working.
 	assertEquals "yarn-lockfile-out-of-sync" "${result[id]}"
@@ -1336,7 +1659,7 @@ testHandleYarnBerryInstallLockfileOutOfSync() {
 
 testHandleYarnBerryInstallCacheOutOfSync() {
 	local -A result
-	package_managers::yarn::_handle_yarn_berry_install_failure "$(pwd)/test/unit-fixtures/yarn-failures/berry-immutable-cache.log" result
+	package_managers::yarn::_handle_yarn_berry_install_failure "$(pwd)/test/unit-fixtures/yarn-failures/berry-immutable-cache.log" "vendor/yarn-cache" result
 	assertEquals "classifier should return 0 on a match" "0" "$?"
 	assertEquals "yarn-cache-out-of-sync" "${result[id]}"
 	assertEquals "user" "${result[classification]}"
@@ -1344,6 +1667,7 @@ testHandleYarnBerryInstallCacheOutOfSync() {
 	assertContains "${result[detail]}" "would be marked for deletion, but the cache is immutable"
 	assertContains "${result[message]}" "Yarn cache is not in sync"
 	assertContains "${result[message]}" "--immutable-cache"
+	assertContains "${result[message]}" "git add vendor/yarn-cache"
 }
 
 testYarn2InstallDependenciesImmutableCache() {
@@ -1354,33 +1678,33 @@ testYarn2InstallDependenciesImmutableCache() {
 			yarn() { echo "yarn $*"; }
 			build_data::current_unix_realtime() { :; }
 			build_data::set_duration() { :; }
-			package_managers::yarn::yarn2_install_dependencies "${build_dir}" "$1" 2>&1
+			package_managers::yarn::yarn2_install_dependencies "${build_dir}" "$1" "${build_dir}/.yarn/cache" 2>&1
 		)
 	}
-	assertContains "$(install "true")" "yarn install --immutable --immutable-cache"
-	assertNotContains "$(install "false")" "--immutable-cache"
-	assertContains "$(install "false")" "yarn install --immutable"
+	assertContains "$(install "zero-install")" "yarn install --immutable --immutable-cache"
+	assertNotContains "$(install "mirror")" "--immutable-cache"
+	assertContains "$(install "mirror")" "yarn install --immutable"
 	rm -rf "${build_dir}"
 }
 
 testBerryHasCache() {
-	local build_dir
-	build_dir=$(mktemp -d)
-	assertFalse "no cache folder" "package_managers::yarn::berry_has_cache '${build_dir}'"
-	mkdir -p "${build_dir}/.yarn/cache"
-	assertFalse "empty cache folder" "package_managers::yarn::berry_has_cache '${build_dir}'"
-	touch "${build_dir}/.yarn/cache/.gitkeep"
-	assertFalse "only hidden files" "package_managers::yarn::berry_has_cache '${build_dir}'"
-	touch "${build_dir}/.yarn/cache/echo-cli-npm-2.0.0-b40e6b6835-5e5d6394b2.zip"
-	assertTrue "committed archives" "package_managers::yarn::berry_has_cache '${build_dir}'"
-	rm -rf "${build_dir}"
+	local cache_folder
+	cache_folder="$(mktemp -d)/cache"
+	assertFalse "no cache folder" "package_managers::yarn::berry_has_cache '${cache_folder}'"
+	mkdir -p "${cache_folder}"
+	assertFalse "empty cache folder" "package_managers::yarn::berry_has_cache '${cache_folder}'"
+	touch "${cache_folder}/.gitkeep"
+	assertFalse "only hidden files" "package_managers::yarn::berry_has_cache '${cache_folder}'"
+	touch "${cache_folder}/echo-cli-npm-2.0.0-b40e6b6835-5e5d6394b2.zip"
+	assertTrue "committed archives" "package_managers::yarn::berry_has_cache '${cache_folder}'"
+	rm -rf "$(dirname "${cache_folder}")"
 }
 
 testHandleYarnBerryInstallNoMatchReturnsNonZero() {
 	local -A result
 	# The yarn 1.x clean fixture has no YN codes at all, which is enough to exercise the
 	# no-match path for the Berry classifier.
-	if package_managers::yarn::_handle_yarn_berry_install_failure "$(pwd)/test/unit-fixtures/yarn-failures/clean.log" result; then
+	if package_managers::yarn::_handle_yarn_berry_install_failure "$(pwd)/test/unit-fixtures/yarn-failures/clean.log" ".yarn/cache" result; then
 		fail "expected classifier to return non-zero for an unrecognised log"
 	fi
 	assertEquals "array should be left empty on no match" "" "${result[id]:-}"
