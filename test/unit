@@ -313,6 +313,29 @@ testAssertMetricsAllKeysChecked() {
 	rm -rf "${cache_dir}"
 }
 
+testBerryNodeLinker() {
+	local build_dir=$(mktemp -d)
+
+	# No .yarnrc.yml defaults to pnp
+	assertEquals "pnp" "$(package_managers::yarn::berry_node_linker "${build_dir}")"
+
+	# .yarnrc.yml without nodeLinker defaults to pnp
+	echo 'yarnPath: .yarn/releases/yarn.cjs' >"${build_dir}/.yarnrc.yml"
+	assertEquals "pnp" "$(package_managers::yarn::berry_node_linker "${build_dir}")"
+
+	echo 'nodeLinker: pnp' >"${build_dir}/.yarnrc.yml"
+	assertEquals "pnp" "$(package_managers::yarn::berry_node_linker "${build_dir}")"
+
+	echo 'nodeLinker: "node-modules"' >"${build_dir}/.yarnrc.yml"
+	assertEquals "node-modules" "$(package_managers::yarn::berry_node_linker "${build_dir}")"
+
+	echo 'nodeLinker: pnpm' >"${build_dir}/.yarnrc.yml"
+	assertEquals "pnpm" "$(package_managers::yarn::berry_node_linker "${build_dir}")"
+
+	# Cleanup
+	rm -rf "${build_dir}"
+}
+
 testGetYarnMajorVersionFromPackageManager() {
 	local build_dir=$(mktemp -d)
 

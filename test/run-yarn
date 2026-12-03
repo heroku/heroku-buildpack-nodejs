@@ -247,13 +247,16 @@ testYarnBuildMetaData() {
 }
 
 testYarn2() {
-	compile "yarn-2"
+	cache_dir=$(mktmpdir)
+	compile "yarn-2" "${cache_dir}"
 	assertCaptured "Running 'yarn install' with yarn.lock"
 	assertCaptured "Build script check"
 	assertCaptured "Running 'yarn heroku prune'"
 	assertCaptured "@types-node-npm-16.11.26-6163d95b7d-478d5c315f.zip appears to be unused - removing"
 	assertCaptured "uuid-npm-9.0.0-46c41e3e43-5a7f936a25.zip appears to be unused - removing"
 	assertCapturedSuccessWithWarnings
+	assertEquals "pnp" "$(jq -r '.yarn_node_linker' "${cache_dir}/build-data/nodejs.json")"
+	assertEquals "true" "$(jq -r '.yarn_zero_install' "${cache_dir}/build-data/nodejs.json")"
 }
 
 testYarn2WithPackageManager() {
@@ -308,15 +311,21 @@ testYarn2WithYarnProductionSetCapturesAndReportsError() {
 }
 
 testYarn2WithNodeModules() {
-	compile "yarn-2-with-node-modules"
+	cache_dir=$(mktmpdir)
+	compile "yarn-2-with-node-modules" "${cache_dir}"
 	assertCaptured "Running 'yarn install' with yarn.lock"
 	assertCaptured "Caching build"
 	assertCapturedSuccessWithWarnings
+	assertEquals "node-modules" "$(jq -r '.yarn_node_linker' "${cache_dir}/build-data/nodejs.json")"
+	assertEquals "true" "$(jq -r '.yarn_zero_install' "${cache_dir}/build-data/nodejs.json")"
 }
 
 testYarn2WithoutYarnCache() {
-	compile "yarn-2-without-cache"
+	cache_dir=$(mktmpdir)
+	compile "yarn-2-without-cache" "${cache_dir}"
 	assertCapturedSuccessWithWarnings
+	assertEquals "pnp" "$(jq -r '.yarn_node_linker' "${cache_dir}/build-data/nodejs.json")"
+	assertEquals "false" "$(jq -r '.yarn_zero_install' "${cache_dir}/build-data/nodejs.json")"
 }
 
 testYarn2WithoutWorkspaceModule() {

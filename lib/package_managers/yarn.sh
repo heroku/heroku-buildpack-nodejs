@@ -936,10 +936,23 @@ function package_managers::yarn::berry_use_app_cache() {
 function package_managers::yarn::_berry_node_modules_enabled() {
 	local build_dir="${1}"
 	local node_linker
+	node_linker=$(package_managers::yarn::berry_node_linker "${build_dir}")
+	[[ "${node_linker}" == "node-modules" ]]
+}
+
+# Prints the Yarn 2+ `nodeLinker` configured in .yarnrc.yml (e.g. `pnp`, `node-modules`, `pnpm`),
+# or `pnp` (Yarn's default) when it isn't set.
+function package_managers::yarn::berry_node_linker() {
+	local build_dir="${1}"
+	local node_linker
 
 	node_linker=$(utils::yaml::read "${build_dir}/.yarnrc.yml" '.nodeLinker' 2>/dev/null)
 
-	[[ "${node_linker}" == "node-modules" ]]
+	if [[ -z "${node_linker}" || "${node_linker}" == "null" ]]; then
+		echo "pnp"
+	else
+		echo "${node_linker}"
+	fi
 }
 
 function package_managers::yarn::get_major_version() {
