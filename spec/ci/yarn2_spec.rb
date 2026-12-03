@@ -86,6 +86,7 @@ describe "yarn2 examples" do
 
       expect(app.output).to include("Restoring cache")
       expect(app.output).to include("- yarn cache")
+      expect(app.output).not_to include("- yarn cache (not cached - skipping)")
       expect(successful_body(app).strip).to eq("Hello from yarn2-pnp-nonzero-install")
     end
   end
@@ -177,7 +178,33 @@ describe "yarn2 examples" do
 
       expect(app.output).to include("Restoring cache")
       expect(app.output).to include("- yarn cache")
+      expect(app.output).not_to include("- yarn cache (not cached - skipping)")
       expect(successful_body(app).strip).to eq("Hello from yarn2-modules-nonzero-install")
+    end
+  end
+
+  # Example uses the node-modules linker and does not push dependencies in .yarn/cache. Apps built by
+  # v380 (the last release without the Yarn mirror) have no mirror in the build cache, so the first
+  # build with this buildpack downloads all packages and the next one restores them from the mirror.
+  it "node_modules nonzero install should populate the yarn cache after upgrading the buildpack" do
+    app = Hatchet::Runner.new("spec/fixtures/repos/yarn4-modules-nonzero-install", buildpacks: ["https://github.com/heroku/heroku-buildpack-nodejs#v380"])
+    app.deploy do |app|
+      expect(successful_body(app).strip).to eq("Hello from yarn4-modules-nonzero-install")
+
+      app.api_rate_limit.call.buildpack_installation.update(app.name, updates: [{ buildpack: Hatchet::App.default_buildpack }])
+      run!('git commit --allow-empty -m "deploy with this buildpack"')
+      app.push!
+
+      expect(app.output).to include("Restoring cache")
+      expect(app.output).to include("- yarn cache (not cached - skipping)")
+      expect(successful_body(app).strip).to eq("Hello from yarn4-modules-nonzero-install")
+
+      run!('git commit --allow-empty -m "deploy again to test cache reuse"')
+      app.push!
+
+      expect(app.output).to include("- yarn cache")
+      expect(app.output).not_to include("- yarn cache (not cached - skipping)")
+      expect(successful_body(app).strip).to eq("Hello from yarn4-modules-nonzero-install")
     end
   end
 end
