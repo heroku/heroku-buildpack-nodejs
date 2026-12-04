@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Add `yarn_node_linker` and `yarn_zero_install` to buildpack metrics for Yarn 2+ builds. ([#1877](https://github.com/heroku/heroku-buildpack-nodejs/pull/1877))
 
 ## [v382] - 2026-12-02
 
