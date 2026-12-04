@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+
+## [v383] - 2026-12-04
+
 - Add `yarn_node_linker` and `yarn_zero_install` to buildpack metrics for Yarn 2+ builds. ([#1877](https://github.com/heroku/heroku-buildpack-nodejs/pull/1877))
 
 ## [v382] - 2026-12-02
@@ -1494,7 +1497,8 @@ Accepts `cacheDirectories` array in package.json to override default `node_modul
 
 - Documented at https://devcenter.heroku.com/articles/nodejs-support#cache-behavior
 
-[unreleased]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v382...main
+[unreleased]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v383...main
+[v383]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v382...v383
 [v382]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v381...v382
 [v381]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v380...v381
 [v380]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v379...v380
