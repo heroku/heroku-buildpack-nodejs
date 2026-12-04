@@ -443,6 +443,10 @@ if [[ "${YARN_2}" == "true" ]]; then
 	BERRY_NODE_LINKER=$(package_managers::yarn::berry_read_node_linker "${BUILD_DIR}")
 	YARN_CACHE_STRATEGY=$(package_managers::yarn::berry_cache_strategy "${BERRY_CACHE_FOLDER}")
 	package_managers::yarn::configure_berry "${BUILD_DIR}" "${CACHE_DIR}" "${BP_DIR}" "${YARN_CACHE_STRATEGY}" "${BERRY_NODE_LINKER}" "${BERRY_VERSION}"
+	if [[ "${YARN_CACHE_STRATEGY}" == "mirror" ]]; then
+		# shellcheck disable=SC2154 # exported by package_managers::yarn::configure_berry
+		BERRY_CACHE_FOLDER="${YARN_CACHE_FOLDER}"
+	fi
 fi
 package_managers::yarn::remove_unused_cache_layers "${CACHE_DIR}" "${YARN_CACHE_STRATEGY}"
 
@@ -630,7 +634,7 @@ build_data::set_string "build_step" "cleanup-script"
 package_manager::run_cleanup_script "${BUILD_DIR}"
 
 if [[ "${YARN_2}" == "true" ]]; then
-	package_managers::yarn::cleanup_berry "${CACHE_DIR}" "${YARN_CACHE_STRATEGY}"
+	package_managers::yarn::cleanup_berry "${BUILD_DIR}" "${CACHE_DIR}" "${YARN_CACHE_STRATEGY}" "${BERRY_NODE_LINKER}" "${BERRY_VERSION}" "${BERRY_CACHE_FOLDER}"
 fi
 
 summarize_build() {

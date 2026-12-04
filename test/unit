@@ -661,12 +661,29 @@ testCleanupBerry() {
 	mirror_dir="${cache_dir}/layers/heroku_nodejs/yarn_mirror"
 	mkdir -p "${mirror_dir}/cache" "${mirror_dir}/metadata"
 
-	package_managers::yarn::cleanup_berry "${cache_dir}" "zero-install"
+	package_managers::yarn::cleanup_berry "/build" "${cache_dir}" "zero-install" "node-modules" "4.1.1" "/build/.yarn/cache"
 	assertTrue "not cleaned up for zero-install" "[[ -d ${mirror_dir}/metadata ]]"
 
-	package_managers::yarn::cleanup_berry "${cache_dir}" "mirror"
+	package_managers::yarn::cleanup_berry "/build" "${cache_dir}" "mirror" "node-modules" "4.1.1" "/tmp/yarncache"
 	assertEquals "cache" "$(ls -A "${mirror_dir}")"
 
+	rm -rf "${cache_dir}"
+}
+
+testCleanupBerryRemovesUnusedPnpCacheArchives() {
+	local cache_dir linker out
+	cache_dir=$(mktemp -d)
+	for linker in pnp node-modules pnpm; do
+		out=$(
+			package_managers::yarn::remove_unused_pnp_cache_archives() { echo "$*"; }
+			package_managers::yarn::cleanup_berry "/build" "${cache_dir}" "zero-install" "${linker}" "4.1.1" "/build/.yarn/cache"
+		)
+		if [[ "${linker}" == "pnp" ]]; then
+			assertEquals "${linker}" "/build 4.1.1 /build/.yarn/cache" "${out}"
+		else
+			assertEquals "${linker}" "" "${out}"
+		fi
+	done
 	rm -rf "${cache_dir}"
 }
 
@@ -710,6 +727,150 @@ testCustomCacheDirectoriesSkipYarnCacheForBerry() {
 	assertTrue "custom directory saved" "[[ -d ${cache_dir}/node/cache/.next/cache ]]"
 	assertTrue "yarn cache not restored" "[[ ! -e ${build_dir}/.yarn/cache ]]"
 	rm -rf "${build_dir}" "${cache_dir}"
+}
+
+# Archives that aren't referenced by any of the Plug'n'Play fixtures
+YARN_PNP_UNUSED_ARCHIVES=(
+	depd-npm-2.0.0-b6c51a4b43-58bd06ec20.zip
+	dotenv-npm-16.4.5-bcb20eb95d-48d9287007.zip
+	is-number-npm-7.0.0-060086935c-b4686d0d30.zip
+	local-pkg-file-448fc06f1b-3f47fc80e1.zip
+	picocolors-npm-1.1.1-4fede47cf1-e2e3e8170a.zip
+	resolve-npm-1.22.8-098f379dfe-07e179f437.zip
+)
+
+# Lists the names of the files in a directory, sorted
+_listFiles() {
+	find "${1}" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort
+}
+
+# Creates an app with the given Plug'n'Play fixture's data, and a cache folder (`.yarn/cache`) with
+# the fixture's expected archives and every archive in YARN_PNP_UNUSED_ARCHIVES.
+_createPnpApp() {
+	local fixture="test/unit-fixtures/yarn-data/${1}"
+	local app archive
+	app=$(mktemp -d)
+	cp -a "${fixture}/." "${app}"
+	rm "${app}/expected-archives.txt"
+	mkdir -p "${app}/.yarn/cache"
+	while IFS= read -r archive; do
+		[[ -n "${archive}" ]] && touch "${app}/.yarn/cache/${archive}"
+	done <"${fixture}/expected-archives.txt"
+	for archive in "${YARN_PNP_UNUSED_ARCHIVES[@]}"; do
+		touch "${app}/.yarn/cache/${archive}"
+	done
+	echo "${app}"
+}
+
+testBerryPnpPackageArchives() {
+	local fixture app expected
+	for fixture in yarn-2.4.1 yarn-3.8.7 yarn-4.19.0 yarn-4.19.0-no-inlining yarn-4.19.0-unplugged-only yarn-4.19.0-no-dependencies; do
+		app=$(_createPnpApp "${fixture}")
+		expected=$(sort -u "test/unit-fixtures/yarn-data/${fixture}/expected-archives.txt")
+		assertEquals "${fixture}" "${expected}" "$(package_managers::yarn::_berry_pnp_package_archives "${app}" "${app}/.yarn/cache")"
+		rm -rf "${app}"
+	done
+}
+
+testBerryPnpPackageArchivesWithoutProjectLocation() {
+	local app out
+	app=$(mktemp -d)
+	mkdir -p "${app}/.yarn/cache"
+	touch "${app}/.yarn/cache/debug-npm-4.3.4-4513954577-cedbec4529.zip"
+	echo '"packageLocation": "./.yarn/cache/debug-npm-4.3.4-4513954577-cedbec4529.zip/node_modules/debug/"' >"${app}/.pnp.cjs"
+	out=$(package_managers::yarn::_berry_pnp_package_archives "${app}" "${app}/.yarn/cache")
+	assertEquals "1" "$?"
+	assertEquals "the project's package location is missing from the Plug'n'Play data" "${out}"
+	rm -rf "${app}"
+}
+
+testBerryPnpPackageArchivesWithArchiveMissingFromCache() {
+	local app archive out
+	app=$(_createPnpApp "yarn-4.19.0")
+	archive=$(head -n1 test/unit-fixtures/yarn-data/yarn-4.19.0/expected-archives.txt)
+	rm "${app}/.yarn/cache/${archive}"
+	out=$(package_managers::yarn::_berry_pnp_package_archives "${app}" "${app}/.yarn/cache")
+	assertEquals "1" "$?"
+	assertEquals "${archive} isn't in the Yarn cache" "${out}"
+	rm -rf "${app}"
+}
+
+testBerryPnpPackageArchivesWithoutPnpRuntime() {
+	local app out
+	app=$(mktemp -d)
+	out=$(package_managers::yarn::_berry_pnp_package_archives "${app}" "${app}/.yarn/cache")
+	assertEquals "1" "$?"
+	assertEquals "the Plug'n'Play runtime file is missing" "${out}"
+	rm -rf "${app}"
+}
+
+testBerryPnpPackageArchivesPrefersPnpCjsOverLeftoverPnpJs() {
+	local app
+	app=$(_createPnpApp "yarn-4.19.0")
+	echo '"packageLocation": "./", "packageLocation": "./.yarn/cache/leftover-npm-1.0.0-abc-def.zip/node_modules/leftover/"' >"${app}/.pnp.js"
+	assertNotContains "$(package_managers::yarn::_berry_pnp_package_archives "${app}" "${app}/.yarn/cache")" "leftover"
+	rm -rf "${app}"
+}
+
+testVersionAtLeast() {
+	package_managers::yarn::_version_at_least "2.4.1" "2.4.1"
+	assertTrue "2.4.1 >= 2.4.1" "$?"
+	package_managers::yarn::_version_at_least "2.10.0" "2.4.1"
+	assertTrue "2.10.0 >= 2.4.1" "$?"
+	package_managers::yarn::_version_at_least "6.0.0-rc.23" "2.4.1"
+	assertTrue "6.0.0-rc.23 >= 2.4.1" "$?"
+	package_managers::yarn::_version_at_least "2.4.0" "2.4.1"
+	assertFalse "2.4.0 >= 2.4.1" "$?"
+}
+
+# Runs remove_unused_pnp_cache_archives with stubbed build data, printing its output followed by
+# the build data it recorded.
+_removeUnusedPnpCacheArchives() {
+	local app="${1}"
+	local yarn_version="${2}"
+	(
+		build_data::set_raw() { echo "build_data $1=$2"; }
+		build_data::set_string() { echo "build_data $1=$2"; }
+		package_managers::yarn::remove_unused_pnp_cache_archives "${app}" "${yarn_version}" "${app}/.yarn/cache" 2>&1
+	)
+}
+
+testRemoveUnusedPnpCacheArchives() {
+	local app out
+	app=$(_createPnpApp "yarn-4.19.0")
+	out=$(_removeUnusedPnpCacheArchives "${app}" "4.19.0")
+	assertContains "${out}" "Cleaning up Yarn cache"
+	assertContains "${out}" "Removed 6 package archives from the Yarn cache that aren't needed at runtime"
+	assertContains "${out}" "build_data yarn_pnp_cache_removed_archives=6"
+	assertEquals "$(sort -u test/unit-fixtures/yarn-data/yarn-4.19.0/expected-archives.txt)" "$(_listFiles "${app}/.yarn/cache")"
+
+	out=$(_removeUnusedPnpCacheArchives "${app}" "4.19.0")
+	assertNotContains "${out}" "Cleaning up Yarn cache"
+	assertContains "${out}" "build_data yarn_pnp_cache_removed_archives=0"
+	rm -rf "${app}"
+}
+
+testRemoveUnusedPnpCacheArchivesKeepsEveryArchiveWhenUntrusted() {
+	local app out count
+	app=$(_createPnpApp "yarn-4.19.0")
+	rm "${app}/.yarn/cache/$(head -n1 test/unit-fixtures/yarn-data/yarn-4.19.0/expected-archives.txt)"
+	count=$(_listFiles "${app}/.yarn/cache" | wc -l)
+	out=$(_removeUnusedPnpCacheArchives "${app}" "4.19.0")
+	assertContains "${out}" "Kept every package archive in the Yarn cache because the archives used by Plug'n'Play couldn't be determined:"
+	assertContains "${out}" "isn't in the Yarn cache"
+	assertContains "${out}" "build_data yarn_pnp_cache_cleanup_skipped="
+	assertEquals "${count}" "$(_listFiles "${app}/.yarn/cache" | wc -l)"
+	rm -rf "${app}"
+}
+
+testRemoveUnusedPnpCacheArchivesBeforeYarn241() {
+	local app out count
+	app=$(_createPnpApp "yarn-2.4.1")
+	count=$(_listFiles "${app}/.yarn/cache" | wc -l)
+	out=$(_removeUnusedPnpCacheArchives "${app}" "2.4.0")
+	assertContains "${out}" "couldn't be determined: Yarn 2.4.0 is older than 2.4.1"
+	assertEquals "${count}" "$(_listFiles "${app}/.yarn/cache" | wc -l)"
+	rm -rf "${app}"
 }
 
 testMultipleLockfilesFixStepsTwoManagers() {

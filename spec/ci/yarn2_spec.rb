@@ -207,4 +207,29 @@ describe "yarn2 examples" do
       expect(successful_body(app).strip).to eq("Hello from yarn4-modules-nonzero-install")
     end
   end
+
+  # Example uses the pnp linker and does not push dependencies in .yarn/cache. Archives Plug'n'Play
+  # doesn't load at runtime are removed from the slug, so the app has to boot without them, both
+  # after the first build with this buildpack and after a build that restores the Yarn mirror.
+  it "pnp nonzero install should boot without unused cache archives after upgrading the buildpack" do
+    app = Hatchet::Runner.new("spec/fixtures/repos/yarn4-pnp-nonzero-install", buildpacks: ["https://github.com/heroku/heroku-buildpack-nodejs#v380"])
+    app.deploy do |app|
+      # v380 installs Yarn 4 dependencies into Yarn's global cache, outside the slug, so the app
+      # can't boot until it's deployed with this buildpack.
+      app.api_rate_limit.call.buildpack_installation.update(app.name, updates: [{ buildpack: Hatchet::App.default_buildpack }])
+      run!('git commit --allow-empty -m "deploy with this buildpack"')
+      app.push!
+
+      expect(app.output).to include("- yarn cache (not cached - skipping)")
+      expect(app.output).to include("Removed 3 package archives from the Yarn cache that aren't needed at runtime")
+      expect(successful_body(app).strip).to eq("Hello from yarn4-pnp-nonzero-install")
+
+      run!('git commit --allow-empty -m "deploy again to test cache reuse"')
+      app.push!
+
+      expect(app.output).not_to include("- yarn cache (not cached - skipping)")
+      expect(app.output).to include("Removed 3 package archives from the Yarn cache that aren't needed at runtime")
+      expect(successful_body(app).strip).to eq("Hello from yarn4-pnp-nonzero-install")
+    end
+  end
 end
