@@ -408,8 +408,20 @@ function package_managers::yarn::_match_classic_registry_404() {
 	return 1
 }
 
+# Usage:
+# ```
+# package_managers::yarn::yarn2_install_dependencies "${BUILD_DIR}" "${YARN_ZERO_INSTALL}"
+# ```
 function package_managers::yarn::yarn2_install_dependencies() {
 	local build_dir="${1:-}"
+	local zero_install="${2:-false}"
+
+	local install_args=(install --immutable)
+	if [[ "${zero_install}" == "true" ]]; then
+		# The committed cache must already hold exactly the archives yarn.lock needs, so fail
+		# rather than fetch missing archives or remove unused ones (matching the CNB).
+		install_args+=(--immutable-cache)
+	fi
 
 	output::info "Running 'yarn install' with yarn.lock"
 	cd "${build_dir}" || return
@@ -424,7 +436,7 @@ function package_managers::yarn::yarn2_install_dependencies() {
 	# Berry writes progress and errors across stdout+stderr; merge them with `2>&1`, pass the
 	# merged stream through `tee` for classification, and indent it with `output::indent`.
 	# shellcheck disable=SC2310 # invoked in a condition so set -e is disabled inside
-	if ! { yarn install --immutable 2>&1 | tee "${log_file}" | output::indent; }; then
+	if ! { yarn "${install_args[@]}" 2>&1 | tee "${log_file}" | output::indent; }; then
 		# Capture the full pipe status first (before any other command clobbers PIPESTATUS).
 		# The pipeline is `yarn 2>&1 | tee | output::indent`, so [0] is yarn's exit code (tee is
 		# [1], output::indent [2]).
@@ -513,6 +525,32 @@ function package_managers::yarn::_handle_yarn_berry_install_failure() {
 				\$ yarn install
 				\$ git add yarn.lock
 				\$ git commit -m "Updated Yarn lockfile"
+				\$ git push heroku main
+			EOF
+		)
+		return 0
+	fi
+
+	# YN0056 — Berry refuses to add or remove archives in the cache under `--immutable-cache`,
+	# which is only used for zero-install apps (see yarn2_install_dependencies).
+	if grep -qi 'YN0056' "${log_file}"; then
+		__failure["id"]="yarn-cache-out-of-sync"
+		__failure["classification"]="user"
+		__failure["detail"]="YN0056: $(package_managers::yarn::_extract_berry_error_detail "${log_file}")"
+		__failure["message"]=$(
+			cat <<-EOF
+				Yarn cache is not in sync
+
+				Your application's Yarn cache is checked into source control (zero-install),
+				but it does not contain exactly the packages listed in yarn.lock, and yarn
+				install was run with --immutable-cache so it refused to modify the cache.
+
+				To fix, run yarn install in your project directory and commit the updated
+				cache:
+
+				\$ yarn install
+				\$ git add .yarn/cache
+				\$ git commit -m "Updated Yarn cache"
 				\$ git push heroku main
 			EOF
 		)
@@ -801,11 +839,14 @@ function package_managers::yarn::berry_has_release_script() {
 	[[ -n "${yarn_path}" && "${yarn_path}" != "null" ]] && [[ -f "${build_dir}/${yarn_path}" ]]
 }
 
+# Succeeds if the app's Yarn cache is committed (zero-install): the cache folder has non-hidden
+# files. Hidden files are ignored (matching the CNB) so a placeholder like `.gitkeep` in an otherwise
+# gitignored cache isn't mistaken for a committed cache.
 function package_managers::yarn::berry_has_cache() {
 	local build_dir="${1}"
 	local yarn_cache="${build_dir}/.yarn/cache"
-	# shellcheck disable=SC2312 # the boolean test only cares whether the directory is non-empty; masking ls's exit is intentional (matches pre-migration behavior)
-	[[ -d "${yarn_cache}" ]] && [[ -n "$(ls -A "${yarn_cache}")" ]]
+	# shellcheck disable=SC2312 # the boolean test only cares whether a file was found; masking find's exit is intentional
+	[[ -d "${yarn_cache}" ]] && [[ -n "$(find "${yarn_cache}" -mindepth 1 -maxdepth 1 ! -name '.*' -print -quit 2>/dev/null)" ]]
 }
 
 function package_managers::yarn::berry_get_path() {

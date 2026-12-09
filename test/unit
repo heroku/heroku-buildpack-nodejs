@@ -1334,6 +1334,48 @@ testHandleYarnBerryInstallLockfileOutOfSync() {
 	assertContains "${result[message]}" "yarn install"
 }
 
+testHandleYarnBerryInstallCacheOutOfSync() {
+	local -A result
+	package_managers::yarn::_handle_yarn_berry_install_failure "$(pwd)/test/unit-fixtures/yarn-failures/berry-immutable-cache.log" result
+	assertEquals "classifier should return 0 on a match" "0" "$?"
+	assertEquals "yarn-cache-out-of-sync" "${result[id]}"
+	assertEquals "user" "${result[classification]}"
+	assertContains "${result[detail]}" "YN0056:"
+	assertContains "${result[detail]}" "would be marked for deletion, but the cache is immutable"
+	assertContains "${result[message]}" "Yarn cache is not in sync"
+	assertContains "${result[message]}" "--immutable-cache"
+}
+
+testYarn2InstallDependenciesImmutableCache() {
+	local build_dir
+	build_dir=$(mktemp -d)
+	install() {
+		(
+			yarn() { echo "yarn $*"; }
+			build_data::current_unix_realtime() { :; }
+			build_data::set_duration() { :; }
+			package_managers::yarn::yarn2_install_dependencies "${build_dir}" "$1" 2>&1
+		)
+	}
+	assertContains "$(install "true")" "yarn install --immutable --immutable-cache"
+	assertNotContains "$(install "false")" "--immutable-cache"
+	assertContains "$(install "false")" "yarn install --immutable"
+	rm -rf "${build_dir}"
+}
+
+testBerryHasCache() {
+	local build_dir
+	build_dir=$(mktemp -d)
+	assertFalse "no cache folder" "package_managers::yarn::berry_has_cache '${build_dir}'"
+	mkdir -p "${build_dir}/.yarn/cache"
+	assertFalse "empty cache folder" "package_managers::yarn::berry_has_cache '${build_dir}'"
+	touch "${build_dir}/.yarn/cache/.gitkeep"
+	assertFalse "only hidden files" "package_managers::yarn::berry_has_cache '${build_dir}'"
+	touch "${build_dir}/.yarn/cache/echo-cli-npm-2.0.0-b40e6b6835-5e5d6394b2.zip"
+	assertTrue "committed archives" "package_managers::yarn::berry_has_cache '${build_dir}'"
+	rm -rf "${build_dir}"
+}
+
 testHandleYarnBerryInstallNoMatchReturnsNonZero() {
 	local -A result
 	# The yarn 1.x clean fixture has no YN codes at all, which is enough to exercise the

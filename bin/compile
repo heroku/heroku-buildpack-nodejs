@@ -172,12 +172,11 @@ if [[ "${YARN_2}" == "true" ]]; then
 		YARN_CACHE_FOLDER=${YARN_CACHE_FOLDER:-"${BUILD_DIR}/.yarn/cache"}
 	fi
 
-	# When in zero-install mode, use --immutable-cache to verify that the cache
-	# is pristine. Cache mutation is expected in nonzero installs.
+	# In zero-install mode the committed cache is installed with --immutable-cache to verify that
+	# it is pristine (see yarn2_install_dependencies). Cache mutation is expected in nonzero
+	# installs.
 	# shellcheck disable=SC2310 # invoked in a condition so set -e is disabled inside
 	if package_managers::yarn::berry_has_cache "${BUILD_DIR}"; then
-		YARN_ENABLE_IMMUTABLE_CACHE=${YARN_ENABLE_IMMUTABLE_CACHE:-true}
-		# shellcheck disable=SC2034 # global consumed by lib/cache.sh (berry cache save/restore)
 		YARN_ZERO_INSTALL=true
 	fi
 
@@ -525,7 +524,7 @@ build_dependencies() {
 	# shellcheck disable=SC2034 # start time captured but never recorded via build_data::set_duration (pre-existing)
 	start=$(build_data::current_unix_realtime)
 	if [[ "${YARN_2}" == "true" ]]; then
-		package_managers::yarn::yarn2_install_dependencies "${BUILD_DIR}"
+		package_managers::yarn::yarn2_install_dependencies "${BUILD_DIR}" "${YARN_ZERO_INSTALL:-false}"
 	elif ${YARN}; then
 		package_managers::yarn::install_dependencies "${BUILD_DIR}"
 	elif ${PNPM}; then

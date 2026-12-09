@@ -512,6 +512,14 @@ testErrorYarnLockfileOutOfSync() {
 	assertMetricEqualsString "${cache_dir}" "failure" "yarn-lockfile-out-of-sync"
 }
 
+testErrorYarnZeroInstallCacheOutOfSync() {
+	cache_dir=$(mktmpdir)
+	compile "error-yarn-zero-install-cache-modified" "${cache_dir}"
+	assertCapturedStderr "Yarn cache is not in sync"
+	assertCapturedError
+	assertMetricEqualsString "${cache_dir}" "failure" "yarn-cache-out-of-sync"
+}
+
 testDetermineYarnPackageNameFailure() {
 	env_dir=$(mktmpdir)
 	# using a bad registry to force `npm info` calls to fail
