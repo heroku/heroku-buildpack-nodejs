@@ -603,7 +603,7 @@ cache_build() {
 
 prune_devdependencies() {
 	if ${YARN} || ${YARN_2}; then
-		package_managers::yarn::prune_devdependencies "${BUILD_DIR}" "${BP_DIR}"
+		package_managers::yarn::prune_devdependencies "${BUILD_DIR}" "${BP_DIR}" "${BERRY_VERSION:-}"
 	elif ${PNPM}; then
 		package_managers::pnpm::prune_devdependencies "${BUILD_DIR}"
 	else

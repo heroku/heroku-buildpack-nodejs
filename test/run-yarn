@@ -551,7 +551,7 @@ testYarn4() {
 	assertCaptured "Using yarn 4.0.0"
 	assertCaptured "Running 'yarn install' with yarn.lock"
 	assertCaptured "Build script check"
-	assertCaptured "Running 'yarn heroku prune'"
+	assertCaptured "Running 'yarn workspaces focus --all --production'"
 	assertCaptured "- @types/node@npm:16.11.26, uuid@npm:9.0.0"
 	assertCapturedSuccessWithWarnings
 }
@@ -563,7 +563,7 @@ testYarn4WithEngine() {
 	assertCaptured "Using yarn 4.1.1"
 	assertCaptured "Running 'yarn install' with yarn.lock"
 	assertCaptured "Build script check"
-	assertCaptured "Running 'yarn heroku prune'"
+	assertCaptured "Running 'yarn workspaces focus --all --production'"
 	assertCaptured "- @types/node@npm:16.11.26, uuid@npm:9.0.0"
 	assertCapturedSuccessWithWarnings
 }
@@ -579,7 +579,7 @@ testYarn4WithCorepackEnabled() {
 	assertCaptured "Using yarn 4.1.1"
 	assertCaptured "Running 'yarn install' with yarn.lock"
 	assertCaptured "Build script check"
-	assertCaptured "Running 'yarn heroku prune'"
+	assertCaptured "Running 'yarn workspaces focus --all --production'"
 	assertCaptured "- @types/node@npm:16.11.26, uuid@npm:9.0.0"
 	assertCapturedSuccessWithWarnings
 	assertFileExists "${build_dir}/.heroku/node/bin/yarn"
@@ -599,9 +599,39 @@ testYarn4WithCorepackAndEngine() {
 	assertCaptured "Using yarn 4.1.1"
 	assertCaptured "Running 'yarn install' with yarn.lock"
 	assertCaptured "Build script check"
-	assertCaptured "Running 'yarn heroku prune'"
+	assertCaptured "Running 'yarn workspaces focus --all --production'"
 	assertCaptured "- @types/node@npm:16.11.26, uuid@npm:9.0.0"
 	assertCapturedSuccessWithWarnings
+}
+
+# Removing devDependencies changes the app's dependency tree, so Yarn runs its `postinstall` again
+# when pruning, without devDependencies.
+testYarn4PruneRerunsPostinstall() {
+	compile "yarn-4-prune-postinstall"
+	assertCaptured "Running 'yarn workspaces focus --all --production'"
+	assertCapturedSuccessWithWarnings
+	assertEquals "$(printf 'with dev dependencies\nwithout dev dependencies')" "$(cat "${compile_dir}/postinstall.log")"
+}
+
+testYarn4PnpWorkspaces() {
+	local cache_dir=$(mktmpdir)
+	compile "yarn-4-pnp-workspaces" "${cache_dir}"
+	assertCapturedSuccess
+	_assertYarn4PnpWorkspaceDependencies
+
+	# Rebuilds with this registry only pass if every package is restored from the Yarn mirror
+	local env_dir=$(mktmpdir)
+	echo "http://127.0.0.1:9" >"${env_dir}/YARN_NPM_REGISTRY_SERVER"
+	compile "yarn-4-pnp-workspaces" "${cache_dir}" "${env_dir}"
+	assertCapturedSuccess
+	_assertYarn4PnpWorkspaceDependencies
+}
+
+_assertYarn4PnpWorkspaceDependencies() {
+	# The `greeting` workspace depends on `he` (prod) and `picocolors` (dev)
+	assertFileContainsMatch "^he-npm-" <(ls "${compile_dir}/.yarn/cache")
+	assertFileNotContains "picocolors-npm-" <(ls "${compile_dir}/.yarn/cache")
+	assertEquals "Hello from yarn-4-pnp-workspaces" "$(cd "${compile_dir}" && .heroku/node/bin/node --require ./.pnp.cjs -e 'console.log(require("greeting").greet("yarn-4-pnp-workspaces"))')"
 }
 
 # Yarn 4 enables its global cache by default, which ignores YARN_CACHE_FOLDER. A PnP app without

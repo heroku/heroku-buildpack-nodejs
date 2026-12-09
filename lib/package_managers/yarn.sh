@@ -1183,9 +1183,12 @@ function package_managers::yarn::_extract_berry_error_detail() {
 		|| true
 }
 
+# Usage: package_managers::yarn::prune_devdependencies "${BUILD_DIR}" "${BP_DIR}" "${BERRY_VERSION}"
+# (the Yarn 2+ version, empty for Yarn 1)
 function package_managers::yarn::prune_devdependencies() {
 	local build_dir=${1:-}
 	local buildpack_dir=${2:-}
+	local yarn_version=${3:-}
 
 	# NODE_ENV, YARN_PRODUCTION, and YARN_2 are globals exported by the caller (bin/compile via
 	# lib/environment.sh / the app's config vars). The NODE_ENV and YARN_PRODUCTION skip gates
@@ -1205,7 +1208,7 @@ function package_managers::yarn::prune_devdependencies() {
 		build_data::set_raw "skipped_prune" "true"
 		return 0
 	elif ${YARN_2}; then
-		package_managers::yarn::_prune_berry_devdependencies "${build_dir}" "${buildpack_dir}"
+		package_managers::yarn::_prune_berry_devdependencies "${build_dir}" "${buildpack_dir}" "${yarn_version}"
 	else
 		package_managers::yarn::_prune_classic_devdependencies "${build_dir}"
 	fi
@@ -1322,15 +1325,16 @@ function package_managers::yarn::_handle_yarn_classic_prune_failure() {
 	return 1
 }
 
-# Runs the yarn 2+ (Berry) devDependency prune (`yarn heroku prune` via the bundled plugin). Yarn
-# 1.x (classic) has a separate prune path (`_prune_classic_devdependencies`) with its own error
-# surface. Honors the Berry-only YARN2_SKIP_PRUNING escape hatch, then removes the local Yarn
-# cache when the node-modules linker is in use to keep the slug small. The shared
-# NODE_ENV/YARN_PRODUCTION skip gates are handled by the `prune_devdependencies` entry point
-# before dispatch.
+# Runs the yarn 2+ (Berry) devDependency prune (matching the CNB): `yarn workspaces focus --all
+# --production` for Yarn 4+, which bundles the workspace-tools plugin that provides it, and `yarn
+# heroku prune` via the buildpack's plugin for Yarn 2 and 3, which don't. Yarn 1.x (classic) has a
+# separate prune path (`_prune_classic_devdependencies`) with its own error surface. Honors the
+# Berry-only YARN2_SKIP_PRUNING escape hatch. The shared NODE_ENV/YARN_PRODUCTION skip gates are
+# handled by the `prune_devdependencies` entry point before dispatch.
 function package_managers::yarn::_prune_berry_devdependencies() {
 	local build_dir="${1}"
 	local buildpack_dir="${2}"
+	local yarn_version="${3}"
 
 	# shellcheck disable=SC2154 # YARN2_SKIP_PRUNING is a global set by the caller (bin/compile)
 	if [[ "${YARN2_SKIP_PRUNING}" == "true" ]]; then
@@ -1340,8 +1344,18 @@ function package_managers::yarn::_prune_berry_devdependencies() {
 	fi
 
 	cd "${build_dir}" || return
-	output::info "Running 'yarn heroku prune'"
-	export YARN_PLUGINS="${buildpack_dir}/yarn2-plugins/prune-dev-dependencies/bundles/@yarnpkg/plugin-prune-dev-dependencies.js"
+	local prune_args prune_env=()
+	if [[ "${yarn_version%%.*}" -ge 4 ]]; then
+		# Yarn's replacement for Yarn 1's `yarn install --production`, see:
+		# - https://yarnpkg.com/migration/guide#cli-changes
+		# - https://yarnpkg.com/cli/workspaces/focus
+		prune_args=(workspaces focus --all --production)
+	else
+		prune_args=(heroku prune)
+		# Only loaded for the prune, so the plugin isn't used by later steps that run Yarn
+		prune_env=("YARN_PLUGINS=${buildpack_dir}/yarn2-plugins/prune-dev-dependencies/bundles/@yarnpkg/plugin-prune-dev-dependencies.js")
+	fi
+	output::info "Running 'yarn ${prune_args[*]}'"
 
 	local log_file
 	log_file=$(mktemp)
@@ -1353,7 +1367,7 @@ function package_managers::yarn::_prune_berry_devdependencies() {
 	# Berry writes progress and errors across stdout+stderr; merge them with `2>&1`, pass the
 	# merged stream through `tee` for classification, and indent it with `output::indent`.
 	# shellcheck disable=SC2310 # invoked in a condition so set -e is disabled inside
-	if ! { yarn heroku prune 2>&1 | tee "${log_file}" | output::indent; }; then
+	if ! { env "${prune_env[@]}" yarn "${prune_args[@]}" 2>&1 | tee "${log_file}" | output::indent; }; then
 		# Capture the full pipe status first (before any other command clobbers PIPESTATUS).
 		# The pipeline is `yarn 2>&1 | tee | output::indent`, so [0] is yarn's exit code (tee is
 		# [1], output::indent [2]).
