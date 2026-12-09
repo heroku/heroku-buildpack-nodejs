@@ -450,8 +450,8 @@ testConfigureBerryMirror() {
 	# First build
 	out=$(configure "4")
 	assertEquals "env=true,${mirror_dir}" "${out}"
-	assertEquals "yarn_mirror_status=empty" "$(tail -n1 "${capture}")"
-	assertFalse "not restored" "package_managers::yarn::berry_mirror_restored ${cache_dir}"
+	assertEquals "yarn_cache_status=empty" "$(tail -n1 "${capture}")"
+	assertFalse "not restored" "package_managers::yarn::cache_restored ${cache_dir} mirror"
 	assertEquals '{"cache_usage_count":1,"yarn_major_version":"4","layer_version":"1"}' "$(jq -c . "${mirror_dir}.json")"
 
 	# Restored on the next build, keeping its contents
@@ -459,16 +459,16 @@ testConfigureBerryMirror() {
 	touch "${mirror_dir}/cache/foo-npm-1.0.0-abc-10c0.zip"
 	out=$(configure "4")
 	assertEquals "env=true,${mirror_dir}" "${out}"
-	assertEquals "yarn_mirror_status=restored" "$(tail -n1 "${capture}")"
-	assertTrue "restored" "package_managers::yarn::berry_mirror_restored ${cache_dir}"
+	assertEquals "yarn_cache_status=restored" "$(tail -n1 "${capture}")"
+	assertTrue "restored" "package_managers::yarn::cache_restored ${cache_dir} mirror"
 	assertEquals "2" "$(jq .cache_usage_count "${mirror_dir}.json")"
 	assertTrue "mirror contents kept" "[[ -f ${mirror_dir}/cache/foo-npm-1.0.0-abc-10c0.zip ]]"
 
 	# Cleared when the Yarn major version changes
 	out=$(configure "3")
 	assertEquals "env=true,${mirror_dir}" "${out}"
-	assertEquals "yarn_mirror_status=cleared" "$(tail -n1 "${capture}")"
-	assertFalse "not restored" "package_managers::yarn::berry_mirror_restored ${cache_dir}"
+	assertEquals "yarn_cache_status=cleared" "$(tail -n1 "${capture}")"
+	assertFalse "not restored" "package_managers::yarn::cache_restored ${cache_dir} mirror"
 	assertEquals '{"cache_usage_count":1,"yarn_major_version":"3","layer_version":"1"}' "$(jq -c . "${mirror_dir}.json")"
 	assertTrue "mirror contents removed" "[[ ! -e ${mirror_dir}/cache ]]"
 
@@ -477,11 +477,54 @@ testConfigureBerryMirror() {
 	echo "not json" >"${mirror_dir}.json"
 	out=$(configure "3")
 	assertEquals "env=true,${mirror_dir}" "${out}"
-	assertEquals "yarn_mirror_status=invalid" "$(tail -n1 "${capture}")"
+	assertEquals "yarn_cache_status=invalid" "$(tail -n1 "${capture}")"
 	assertEquals "1" "$(jq .cache_usage_count "${mirror_dir}.json")"
 	assertTrue "mirror contents removed" "[[ ! -e ${mirror_dir}/cache ]]"
 
 	rm -rf "${cache_dir}" "${capture}"
+}
+
+testConfigureClassicCache() {
+	local cache_dir bp_dir capture out yarn_cache_dir
+	cache_dir=$(mktemp -d)
+	bp_dir=$(mktemp -d)
+	capture=$(mktemp)
+	yarn_cache_dir="${cache_dir}/layers/heroku_nodejs/yarn_cache"
+
+	configure() {
+		(
+			build_data::set_string() { echo "$1=$2" >>"${capture}"; }
+			export YARN_CACHE_FOLDER="/tmp/app-set"
+			package_managers::yarn::configure_classic_cache "${cache_dir}" "${bp_dir}" 2>&1
+			bash -c 'echo "env=${YARN_CACHE_FOLDER}"'
+		)
+	}
+
+	# First build
+	out=$(configure)
+	assertEquals "env=${yarn_cache_dir}" "${out}"
+	assertEquals "yarn_cache_status=empty" "$(tail -n1 "${capture}")"
+	assertFalse "not restored" "package_managers::yarn::cache_restored ${cache_dir} classic"
+	assertEquals '{"cache_usage_count":1,"yarn_major_version":"1","layer_version":"1"}' "$(jq -c . "${yarn_cache_dir}.json")"
+	assertEquals "export YARN_CACHE_FOLDER=${yarn_cache_dir}" "$(cat "${bp_dir}/export")"
+
+	# Restored on the next build, keeping its contents
+	mkdir -p "${yarn_cache_dir}/v6"
+	out=$(configure)
+	assertEquals "env=${yarn_cache_dir}" "${out}"
+	assertEquals "yarn_cache_status=restored" "$(tail -n1 "${capture}")"
+	assertTrue "restored" "package_managers::yarn::cache_restored ${cache_dir} classic"
+	assertEquals "2" "$(jq .cache_usage_count "${yarn_cache_dir}.json")"
+	assertTrue "cache contents kept" "[[ -d ${yarn_cache_dir}/v6 ]]"
+
+	# Cleared once it has been used for the maximum number of builds
+	jq '.cache_usage_count = 30' "${yarn_cache_dir}.json" >"${capture}.json" && mv "${capture}.json" "${yarn_cache_dir}.json"
+	out=$(configure)
+	assertEquals "yarn_cache_status=cleared" "$(tail -n1 "${capture}")"
+	assertEquals "1" "$(jq .cache_usage_count "${yarn_cache_dir}.json")"
+	assertTrue "cache contents removed" "[[ ! -e ${yarn_cache_dir}/v6 ]]"
+
+	rm -rf "${cache_dir}" "${bp_dir}" "${capture}"
 }
 
 testCleanupBerryGlobalFolder() {
@@ -637,18 +680,25 @@ testConfigureBerry() {
 }
 
 testRemoveUnusedCacheLayers() {
-	local cache_dir mirror_dir strategy
+	local cache_dir mirror_dir yarn_cache_dir strategy
 	cache_dir=$(mktemp -d)
 	mirror_dir="${cache_dir}/layers/heroku_nodejs/yarn_mirror"
+	yarn_cache_dir="${cache_dir}/layers/heroku_nodejs/yarn_cache"
 
-	for strategy in mirror zero-install ""; do
-		mkdir -p "${mirror_dir}/cache"
+	for strategy in mirror classic zero-install ""; do
+		mkdir -p "${mirror_dir}/cache" "${yarn_cache_dir}/v6"
 		echo "{}" >"${mirror_dir}.json"
+		echo "{}" >"${yarn_cache_dir}.json"
 		package_managers::yarn::remove_unused_cache_layers "${cache_dir}" "${strategy}"
 		if [[ "${strategy}" == "mirror" ]]; then
 			assertTrue "mirror kept" "[[ -d ${mirror_dir}/cache && -f ${mirror_dir}.json ]]"
 		else
 			assertTrue "mirror removed for <${strategy}>" "[[ ! -e ${mirror_dir} && ! -e ${mirror_dir}.json ]]"
+		fi
+		if [[ "${strategy}" == "classic" ]]; then
+			assertTrue "Yarn 1 cache kept" "[[ -d ${yarn_cache_dir}/v6 && -f ${yarn_cache_dir}.json ]]"
+		else
+			assertTrue "Yarn 1 cache removed for <${strategy}>" "[[ ! -e ${yarn_cache_dir} && ! -e ${yarn_cache_dir}.json ]]"
 		fi
 	done
 

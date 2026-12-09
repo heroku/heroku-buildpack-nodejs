@@ -106,11 +106,11 @@ function package_managers::yarn::fail_if_yarn_production_env_set_on_berry() {
 	failure::emit failure
 }
 
-# Bump to discard every app's Yarn mirror on its next build.
-YARN_MIRROR_LAYER_VERSION="1"
-# Discard the mirror after this many builds so archives that are no longer needed don't
-# accumulate in it forever.
-YARN_MIRROR_MAX_CACHE_USAGE_COUNT=30
+# Bump to discard every app's Yarn mirror and Yarn 1 cache on its next build.
+YARN_CACHE_LAYER_VERSION="1"
+# Discard the Yarn mirror and Yarn 1 cache after this many builds so packages that are no longer
+# needed don't accumulate in them forever.
+YARN_CACHE_LAYER_MAX_CACHE_USAGE_COUNT=30
 
 # Prints the folder Yarn 2+ keeps the app's package archives in (`cacheFolder`). Read through Yarn,
 # rather than from `.yarnrc.yml`, so config vars (YARN_CACHE_FOLDER) and Yarn's default are
@@ -311,11 +311,13 @@ function package_managers::yarn::remove_unused_cache_layers() {
 	local cache_dir="${1}"
 	local cache_strategy="${2}"
 
-	if [[ "${cache_strategy}" != "mirror" ]]; then
-		local mirror_dir
-		mirror_dir=$(package_managers::yarn::_berry_mirror_dir "${cache_dir}")
-		rm -rf "${mirror_dir}" "${mirror_dir}.json"
-	fi
+	local strategy layer_dir
+	for strategy in mirror classic; do
+		if [[ "${cache_strategy}" != "${strategy}" ]]; then
+			layer_dir=$(package_managers::yarn::_cache_layer_dir "${cache_dir}" "${strategy}")
+			rm -rf "${layer_dir}" "${layer_dir}.json"
+		fi
+	done
 }
 
 # Cleans up after every step that may run Yarn 2+ (install, build and cleanup scripts, prune).
@@ -335,7 +337,7 @@ function package_managers::yarn::cleanup_berry() {
 
 	if [[ "${cache_strategy}" == "mirror" ]]; then
 		local mirror_dir
-		mirror_dir=$(package_managers::yarn::_berry_mirror_dir "${cache_dir}")
+		mirror_dir=$(package_managers::yarn::_cache_layer_dir "${cache_dir}" "mirror")
 		package_managers::yarn::cleanup_berry_global_folder "${mirror_dir}"
 		# Runs before any archives are removed from the cache folder
 		package_managers::yarn::remove_stale_berry_mirror_archives "${build_dir}" "${mirror_dir}" "${cache_folder}"
@@ -349,11 +351,8 @@ function package_managers::yarn::cleanup_berry() {
 # to read archives from it before downloading them. Yarn stores the mirror in the `cache` folder
 # of its global folder, so the global folder is pointed at a directory in the build cache. The
 # cache folder (YARN_CACHE_FOLDER) is then just a per-build output. The mirror is independent of
-# NODE_MODULES_CACHE, the cache signature, and cacheDirectories.
-#
-# The mirror is discarded when its metadata is missing or invalid, when the Yarn major version or
-# YARN_MIRROR_LAYER_VERSION changes, or once it has been used for
-# YARN_MIRROR_MAX_CACHE_USAGE_COUNT builds.
+# NODE_MODULES_CACHE, the cache signature, and cacheDirectories, and is discarded as described in
+# _prepare_cache_layer.
 #
 # Usage:
 # ```
@@ -363,19 +362,89 @@ function package_managers::yarn::_configure_berry_mirror() {
 	local cache_dir="${1}"
 	local yarn_major_version="${2}"
 	local mirror_dir
-	mirror_dir=$(package_managers::yarn::_berry_mirror_dir "${cache_dir}")
+	mirror_dir=$(package_managers::yarn::_cache_layer_dir "${cache_dir}" "mirror")
+
+	package_managers::yarn::_prepare_cache_layer "${mirror_dir}" "${yarn_major_version}"
+
+	utils::env::override "YARN_ENABLE_MIRROR" "true"
+	utils::env::override "YARN_GLOBAL_FOLDER" "${mirror_dir}"
+}
+
+# Configures Yarn 1 to cache packages in a directory in the build cache (matching the CNB), and
+# exports it to the buildpacks that run after this one. Any YARN_CACHE_FOLDER config var is
+# overridden. The cache is independent of NODE_MODULES_CACHE, the cache signature, and
+# cacheDirectories, and is discarded as described in _prepare_cache_layer.
+#
+# Usage:
+# ```
+# package_managers::yarn::configure_classic_cache "${CACHE_DIR}" "${BP_DIR}"
+# ```
+function package_managers::yarn::configure_classic_cache() {
+	local cache_dir="${1}"
+	local bp_dir="${2}"
+	local yarn_cache_dir
+	yarn_cache_dir=$(package_managers::yarn::_cache_layer_dir "${cache_dir}" "classic")
+
+	package_managers::yarn::_prepare_cache_layer "${yarn_cache_dir}" "1"
+
+	utils::env::override "YARN_CACHE_FOLDER" "${yarn_cache_dir}"
+	utils::env::write_export "${bp_dir}" YARN_CACHE_FOLDER
+}
+
+# Succeeds if the Yarn mirror (`mirror` strategy) or Yarn 1 cache (`classic` strategy) was
+# restored from the build cache, i.e. its metadata shows it's being used for more than one build.
+#
+# Usage:
+# ```
+# package_managers::yarn::cache_restored "${CACHE_DIR}" "${YARN_CACHE_STRATEGY}"
+# ```
+function package_managers::yarn::cache_restored() {
+	local cache_dir="${1}"
+	local cache_strategy="${2}"
+	local layer_dir
+	layer_dir=$(package_managers::yarn::_cache_layer_dir "${cache_dir}" "${cache_strategy}")
+	jq --exit-status '.cache_usage_count > 1' "${layer_dir}.json" &>/dev/null
+}
+
+# Prints the build cache directory of the Yarn mirror (`mirror` strategy) or Yarn 1 cache
+# (`classic` strategy).
+function package_managers::yarn::_cache_layer_dir() {
+	local cache_dir="${1}"
+	local cache_strategy="${2}"
+	if [[ "${cache_strategy}" == "mirror" ]]; then
+		echo "${cache_dir}/layers/heroku_nodejs/yarn_mirror"
+	else
+		echo "${cache_dir}/layers/heroku_nodejs/yarn_cache"
+	fi
+}
+
+# Restores a Yarn cache directory from the build cache, or starts a new one, records its metadata
+# next to it (`<layer_dir>.json`), and records the restore status (`restored`, `cleared`,
+# `invalid`, or `empty`) as `yarn_cache_status`.
+#
+# The directory is discarded when its metadata is missing or invalid, when the Yarn major version
+# or YARN_CACHE_LAYER_VERSION changes, or once it has been used for
+# YARN_CACHE_LAYER_MAX_CACHE_USAGE_COUNT builds.
+#
+# Usage:
+# ```
+# package_managers::yarn::_prepare_cache_layer "${layer_dir}" "4"
+# ```
+function package_managers::yarn::_prepare_cache_layer() {
+	local layer_dir="${1}"
+	local yarn_major_version="${2}"
 	local status="empty"
 	local usage_count=0
 
-	if [[ -d "${mirror_dir}" ]]; then
-		# Prints the status and the number of builds the mirror has been used for. Prints nothing
-		# when the metadata is missing or isn't JSON.
+	if [[ -d "${layer_dir}" ]]; then
+		# Prints the status and the number of builds the directory has been used for. Prints
+		# nothing when the metadata is missing or isn't JSON.
 		local state
 		state=$(
 			jq --raw-output \
 				--arg yarn_major_version "${yarn_major_version}" \
-				--arg layer_version "${YARN_MIRROR_LAYER_VERSION}" \
-				--argjson max_cache_usage_count "${YARN_MIRROR_MAX_CACHE_USAGE_COUNT}" \
+				--arg layer_version "${YARN_CACHE_LAYER_VERSION}" \
+				--argjson max_cache_usage_count "${YARN_CACHE_LAYER_MAX_CACHE_USAGE_COUNT}" \
 				'if (.cache_usage_count | type) != "number"
 					or (.yarn_major_version | type) != "string"
 					or (.layer_version | type) != "string" then "invalid 0"
@@ -383,43 +452,21 @@ function package_managers::yarn::_configure_berry_mirror() {
 					and .layer_version == $layer_version
 					and .cache_usage_count < $max_cache_usage_count then "restored \(.cache_usage_count | floor)"
 				else "cleared 0" end' \
-				"${mirror_dir}.json" 2>/dev/null || true
+				"${layer_dir}.json" 2>/dev/null || true
 		)
 		read -r status usage_count <<<"${state:-invalid 0}"
 		if [[ "${status}" != "restored" ]]; then
-			rm -rf "${mirror_dir}"
+			rm -rf "${layer_dir}"
 		fi
 	fi
-	build_data::set_string "yarn_mirror_status" "${status}"
+	build_data::set_string "yarn_cache_status" "${status}"
 
-	mkdir -p "${mirror_dir}"
+	mkdir -p "${layer_dir}"
 	jq --null-input \
 		--argjson cache_usage_count "$((usage_count + 1))" \
 		--arg yarn_major_version "${yarn_major_version}" \
-		--arg layer_version "${YARN_MIRROR_LAYER_VERSION}" \
-		'{$cache_usage_count, $yarn_major_version, $layer_version}' >"${mirror_dir}.json"
-
-	utils::env::override "YARN_ENABLE_MIRROR" "true"
-	utils::env::override "YARN_GLOBAL_FOLDER" "${mirror_dir}"
-}
-
-# Succeeds if _configure_berry_mirror restored the Yarn mirror from the build cache, i.e. its
-# metadata shows it's being used for more than one build.
-#
-# Usage:
-# ```
-# package_managers::yarn::berry_mirror_restored "${CACHE_DIR}"
-# ```
-function package_managers::yarn::berry_mirror_restored() {
-	local cache_dir="${1}"
-	local mirror_dir
-	mirror_dir=$(package_managers::yarn::_berry_mirror_dir "${cache_dir}")
-	jq --exit-status '.cache_usage_count > 1' "${mirror_dir}.json" &>/dev/null
-}
-
-function package_managers::yarn::_berry_mirror_dir() {
-	local cache_dir="${1}"
-	echo "${cache_dir}/layers/heroku_nodejs/yarn_mirror"
+		--arg layer_version "${YARN_CACHE_LAYER_VERSION}" \
+		'{$cache_usage_count, $yarn_major_version, $layer_version}' >"${layer_dir}.json"
 }
 
 # Yarn stores data other than the mirror in its global folder (such as registry metadata), which

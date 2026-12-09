@@ -1,0 +1,21 @@
+{
+  "name": "yarn-with-cache-directories",
+  "version": "1.0.0",
+  "main": "index.js",
+  "license": "MIT",
+  "engines": {
+    "yarn": "1.x"
+  },
+  "dependencies": {
+    "lodash": "^4.16.4"
+  },
+  "devDependencies": {
+    "debug": "^4.1.1"
+  },
+  "scripts": {
+    "build": "mkdir -p build-output && touch build-output/artifact"
+  },
+  "cacheDirectories": [
+    "build-output"
+  ]
+}

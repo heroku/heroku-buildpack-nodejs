@@ -120,7 +120,7 @@ runtimes::nodejs::fail_iojs_unsupported "${BUILD_DIR}"
 
 create_env() {
 	environment::export_env_dir "${ENV_DIR}"
-	environment::create_default_env "${YARN}"
+	environment::create_default_env
 	environment::write_profile "${BP_DIR}" "${BUILD_DIR}"
 	environment::write_export "${BP_DIR}" "${BUILD_DIR}"
 }
@@ -194,8 +194,9 @@ if [[ "${YARN_2}" == "true" ]]; then
 fi
 
 ### Configure package manager cache directories
-# Yarn 2+ configures its cache folder after it's installed (package_managers::yarn::configure_berry)
-[[ -z "${YARN_CACHE_FOLDER}" && "${YARN_2}" != "true" ]] && YARN_CACHE_FOLDER=$(mktemp -d -t yarncache.XXXXX)
+# Yarn configures its cache folder after it's installed (package_managers::yarn::configure_berry
+# and configure_classic_cache)
+[[ -z "${YARN_CACHE_FOLDER}" && "${YARN}" != "true" ]] && YARN_CACHE_FOLDER=$(mktemp -d -t yarncache.XXXXX)
 [[ -z "${NPM_CONFIG_CACHE}" ]] && NPM_CONFIG_CACHE=$(mktemp -d -t npmcache.XXXXX)
 [[ -z "${PNPM_CONFIG_CACHE}" ]] && PNPM_CONFIG_CACHE=$(mktemp -d -t pnpmcache.XXXXX)
 export YARN_CACHE_FOLDER NPM_CONFIG_CACHE PNPM_CONFIG_CACHE
@@ -432,8 +433,9 @@ if ${PNPM}; then
 	fi
 fi
 
-# How Yarn 2+ dependencies are cached between builds (`zero-install` or `mirror`), passed to the
-# steps that configure, cache, and clean up after Yarn. Empty for other package managers.
+# How Yarn dependencies are cached between builds (`zero-install` or `mirror` for Yarn 2+,
+# `classic` for Yarn 1), passed to the steps that configure, cache, and clean up after Yarn. Empty
+# for other package managers.
 YARN_CACHE_STRATEGY=""
 if [[ "${YARN_2}" == "true" ]]; then
 	# Yarn's configuration is read once, here, and passed to the steps that need it.
@@ -447,6 +449,9 @@ if [[ "${YARN_2}" == "true" ]]; then
 		# shellcheck disable=SC2154 # exported by package_managers::yarn::configure_berry
 		BERRY_CACHE_FOLDER="${YARN_CACHE_FOLDER}"
 	fi
+elif [[ "${YARN}" == "true" ]]; then
+	YARN_CACHE_STRATEGY="classic"
+	package_managers::yarn::configure_classic_cache "${CACHE_DIR}" "${BP_DIR}"
 fi
 package_managers::yarn::remove_unused_cache_layers "${CACHE_DIR}" "${YARN_CACHE_STRATEGY}"
 
@@ -487,7 +492,7 @@ restore_cache() {
 	elif [[ "${cache_status}" == "valid" ]]; then
 		output::step "Restoring cache"
 		if [[ "${cache_directories}" == "" ]]; then
-			cache::restore_default_cache_directories "${BUILD_DIR}" "${CACHE_DIR}" "${YARN_CACHE_FOLDER}" "${NPM_CONFIG_CACHE}" "${PNPM_CONFIG_CACHE}"
+			cache::restore_default_cache_directories "${BUILD_DIR}" "${CACHE_DIR}" "${NPM_CONFIG_CACHE}" "${PNPM_CONFIG_CACHE}"
 		else
 			cache::restore_custom_cache_directories "${BUILD_DIR}" "${CACHE_DIR}" "${PNPM_CONFIG_CACHE}" "${cache_directories}"
 		fi
@@ -509,15 +514,15 @@ restore_cache() {
 		:
 	fi
 
-	# Yarn 2+ dependencies are cached separately from the directories above (see
-	# package_managers::yarn::configure_berry), even when that cache is disabled or invalidated, so
-	# report them in every case except a first build.
+	# Yarn dependencies are cached separately from the directories above (see
+	# package_managers::yarn::configure_berry and configure_classic_cache), even when that cache is
+	# disabled or invalidated, so report them in every case except a first build.
 	if [[ "${cache_status}" != "not-found" ]]; then
 		if [[ "${YARN_CACHE_STRATEGY}" == "zero-install" ]]; then
 			output::info "- yarn cache is checked into source control and cannot be cached"
-		elif [[ "${YARN_CACHE_STRATEGY}" == "mirror" ]]; then
+		elif [[ "${YARN_CACHE_STRATEGY}" == "mirror" || "${YARN_CACHE_STRATEGY}" == "classic" ]]; then
 			# shellcheck disable=SC2310 # invoked in a condition so set -e is disabled inside
-			if package_managers::yarn::berry_mirror_restored "${CACHE_DIR}"; then
+			if package_managers::yarn::cache_restored "${CACHE_DIR}" "${YARN_CACHE_STRATEGY}"; then
 				output::info "- yarn cache"
 			else
 				output::info "- yarn cache (not cached - skipping)"
@@ -578,16 +583,17 @@ cache_build() {
 		:
 	elif [[ "${cache_directories}" == "" ]]; then
 		output::step "Caching build"
-		cache::save_default_cache_directories "${BUILD_DIR}" "${CACHE_DIR}" "${YARN_CACHE_FOLDER}" "${NPM_CONFIG_CACHE}" "${PNPM_CONFIG_CACHE}"
+		cache::save_default_cache_directories "${BUILD_DIR}" "${CACHE_DIR}" "${NPM_CONFIG_CACHE}" "${PNPM_CONFIG_CACHE}"
 	else
 		output::step "Caching build"
 		cache::save_custom_cache_directories "${BUILD_DIR}" "${CACHE_DIR}" "${PNPM_CONFIG_CACHE}" "${cache_directories}"
 	fi
 	if ${NODE_MODULES_CACHE:-true}; then
-		# Yarn 2+ dependencies are cached separately (see package_managers::yarn::configure_berry)
+		# Yarn dependencies are cached separately (see package_managers::yarn::configure_berry and
+		# configure_classic_cache)
 		if [[ "${YARN_CACHE_STRATEGY}" == "zero-install" ]]; then
 			output::info "- yarn cache is checked into source control and cannot be cached"
-		elif [[ "${YARN_CACHE_STRATEGY}" == "mirror" ]]; then
+		elif [[ "${YARN_CACHE_STRATEGY}" == "mirror" || "${YARN_CACHE_STRATEGY}" == "classic" ]]; then
 			output::info "- yarn cache"
 		fi
 	fi
@@ -605,30 +611,11 @@ prune_devdependencies() {
 	fi
 }
 
-# The elif below references USE_YARN_CACHE (set by environment::create_default_env) and calls
-# cache::get_cache_directories in the condition — so set -e is disabled inside it and its exit is
-# masked — all intentional and matching pre-migration behavior. The directive must sit before the
-# whole `if` because ShellCheck rejects directives in front of individual `elif` branches (SC1123).
-# shellcheck disable=SC2154,SC2310,SC2312
-if ${YARN_2}; then
-	build_data::set_string "build_step" "save-cache"
-	cache_build
-	build_data::set_string "build_step" "prune-dependencies"
-	output::step "Pruning devDependencies"
-	prune_devdependencies
-elif "${YARN}" && "${USE_YARN_CACHE}" && [[ "$(cache::get_cache_directories "${BUILD_DIR}")" == "" ]]; then
-	build_data::set_string "build_step" "prune-dependencies"
-	output::step "Pruning devDependencies"
-	prune_devdependencies
-	build_data::set_string "build_step" "save-cache"
-	cache_build
-else
-	build_data::set_string "build_step" "save-cache"
-	cache_build
-	build_data::set_string "build_step" "prune-dependencies"
-	output::step "Pruning devDependencies"
-	prune_devdependencies
-fi
+build_data::set_string "build_step" "save-cache"
+cache_build
+build_data::set_string "build_step" "prune-dependencies"
+output::step "Pruning devDependencies"
+prune_devdependencies
 
 build_data::set_string "build_step" "cleanup-script"
 package_manager::run_cleanup_script "${BUILD_DIR}"

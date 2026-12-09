@@ -61,19 +61,119 @@ testYarnCache() {
 	compile "yarn" "${cache}"
 
 	# assert that devDependencies are cached
-	assertEquals "1" "$(ls -1 "${cache}"/node/cache/yarn/v6 | grep -c debug | tr -d ' ')"
+	assertEquals "1" "$(ls -1 "${cache}"/layers/heroku_nodejs/yarn_cache/v6 | grep -c debug | tr -d ' ')"
+	assertEquals '{"cache_usage_count":1,"yarn_major_version":"1","layer_version":"1"}' "$(jq -c . "${cache}/layers/heroku_nodejs/yarn_cache.json")"
+	assertFileDoesNotExist "${cache}/node/cache/yarn"
+	assertMetricEqualsString "${cache}" "yarn_cache_status" "empty"
+	assertFileContainsMatch "^export YARN_CACHE_FOLDER=.*/layers/heroku_nodejs/yarn_cache$" "${bp_dir}/export"
+	assertCaptured "- yarn cache"
 
 	assertCapturedSuccessWithWarnings
+}
+
+testYarnRebuildUsesCache() {
+	local cache=$(mktmpdir)
+	compile "yarn" "${cache}"
+	assertCapturedSuccessWithWarnings
+
+	local env_dir=$(mktmpdir)
+	echo "http://127.0.0.1:9" >"${env_dir}/YARN_HTTPS_PROXY"
+	compile "yarn" "${cache}" "${env_dir}"
+	assertCaptured "Restoring cache"
+	assertCaptured "- yarn cache"
+	assertNotCaptured "- yarn cache (not cached - skipping)"
+	assertCapturedSuccessWithWarnings
+	assertMetricEqualsString "${cache}" "yarn_cache_status" "restored"
+	assertEquals "2" "$(jq .cache_usage_count "${cache}/layers/heroku_nodejs/yarn_cache.json")"
+}
+
+# NODE_MODULES_CACHE=false disables the legacy cache, but not the Yarn 1 cache.
+testYarnRebuildWithNodeModulesCacheDisabled() {
+	local cache=$(mktmpdir)
+	local env_dir=$(mktmpdir)
+	echo "false" >"${env_dir}/NODE_MODULES_CACHE"
+	compile "yarn" "${cache}" "${env_dir}"
+	assertCapturedSuccessWithWarnings
+	compile "yarn" "${cache}" "${env_dir}"
+	assertCaptured "Caching has been disabled because NODE_MODULES_CACHE=false"
+	assertCaptured "- yarn cache"
+	assertNotCaptured "- yarn cache (not cached - skipping)"
+	assertMetricEqualsString "${cache}" "yarn_cache_status" "restored"
+	assertCapturedSuccessWithWarnings
+}
+
+# A Node.js or Yarn version change invalidates the legacy cache, but not the Yarn 1 cache.
+testYarnRebuildAfterVersionChange() {
+	local cache=$(mktmpdir)
+	compile "yarn" "${cache}"
+	assertCapturedSuccessWithWarnings
+
+	echo "v2; a different version" >"${cache}/node/signature"
+	local env_dir=$(mktmpdir)
+	echo "http://127.0.0.1:9" >"${env_dir}/YARN_HTTPS_PROXY"
+	compile "yarn" "${cache}" "${env_dir}"
+	assertCaptured "Cached directories were not restored due to a change in version of node, npm, yarn or stack"
+	assertCaptured "- yarn cache"
+	assertNotCaptured "- yarn cache (not cached - skipping)"
+	assertMetricEqualsString "${cache}" "yarn_cache_status" "restored"
+	assertCapturedSuccessWithWarnings
+}
+
+# cacheDirectories replaces the legacy cache's default directories, but not the Yarn 1 cache.
+testYarnCacheDirectoriesKeepsYarnCache() {
+	local cache=$(mktmpdir)
+	compile "yarn-with-cache-directories" "${cache}"
+	assertCaptured "- build-output"
+	assertCaptured "- yarn cache"
+	assertCapturedSuccessWithWarnings
+
+	local env_dir=$(mktmpdir)
+	echo "http://127.0.0.1:9" >"${env_dir}/YARN_HTTPS_PROXY"
+	compile "yarn-with-cache-directories" "${cache}" "${env_dir}"
+	assertCaptured "- build-output"
+	assertCaptured "- yarn cache"
+	assertNotCaptured "- yarn cache (not cached - skipping)"
+	assertMetricEqualsString "${cache}" "yarn_cache_status" "restored"
+	assertCapturedSuccessWithWarnings
+}
+
+# Older buildpack versions cached Yarn 1 packages in node/cache/yarn, which is no longer used.
+testYarnRemovesLegacyYarnCache() {
+	local cache=$(mktmpdir)
+	compile "yarn" "${cache}"
+	assertCapturedSuccessWithWarnings
+
+	mkdir -p "${cache}/node/cache/yarn/v6"
+	touch "${cache}/node/cache/yarn/v6/legacy-package"
+	compile "yarn" "${cache}"
+	assertCapturedSuccessWithWarnings
+	assertMetricEqualsString "${cache}" "yarn_cache_status" "restored"
+	assertFileDoesNotExist "${cache}/node/cache/yarn"
+	assertFileDoesNotExist "${cache}/layers/heroku_nodejs/yarn_cache/v6/legacy-package"
+}
+
+# The Yarn 1 cache is used even when the app sets YARN_CACHE_FOLDER.
+testYarnCacheFolderConfigVarIsOverridden() {
+	local cache=$(mktmpdir)
+	local env_dir=$(mktmpdir)
+	local app_cache_folder="$(mktmpdir)/app-cache-folder"
+	echo "${app_cache_folder}" >"${env_dir}/YARN_CACHE_FOLDER"
+	compile "yarn" "${cache}" "${env_dir}"
+	assertCapturedSuccessWithWarnings
+	assertFileDoesNotExist "${app_cache_folder}"
+	assertEquals "1" "$(ls -1 "${cache}"/layers/heroku_nodejs/yarn_cache/v6 | grep -c debug | tr -d ' ')"
+	assertFileContainsMatch "^export YARN_CACHE_FOLDER=.*/layers/heroku_nodejs/yarn_cache$" "${bp_dir}/export"
 }
 
 testYarnNativeCache() {
 	local cache=$(mktmpdir)
 
 	compile "yarn-native-cache" "${cache}"
-	# These will be created if yarn is using the directory for its cache
+	assertEquals "1" "$(ls -1 "${cache}"/layers/heroku_nodejs/yarn_cache/v6 | grep -c lodash | tr -d ' ')"
 
 	# Run this again with a cache
 	compile "yarn-native-cache" "${cache}"
+	assertMetricEqualsString "${cache}" "yarn_cache_status" "restored"
 
 	assertCapturedSuccessWithWarnings
 }
@@ -241,6 +341,7 @@ testYarnBuildMetaData() {
 		    select(.restore_cache_time | type == "number")
 		    select(.save_cache_time | type == "number")
 		    select(.skipped_prune == false)
+		    select(.yarn_cache_status == "empty")
 		    select(.yarn_version == "1.22.22")
 		    select(.yarn_version_request == "1.x")
 	EOF
@@ -495,7 +596,7 @@ testYarn4WithoutCache() {
 	assertFileContainsMatch "^echo-cli-npm-2\.0\.0-.*-10c0\.zip$" <(ls "${cache_dir}/layers/heroku_nodejs/yarn_mirror/cache")
 	assertEquals "cache contents" "cache" "$(ls "${cache_dir}/layers/heroku_nodejs/yarn_mirror")"
 	assertEquals "mirror metadata" '{"cache_usage_count":1,"yarn_major_version":"4","layer_version":"1"}' "$(jq -c . "${cache_dir}/layers/heroku_nodejs/yarn_mirror.json")"
-	assertMetricEqualsString "${cache_dir}" "yarn_mirror_status" "empty"
+	assertMetricEqualsString "${cache_dir}" "yarn_cache_status" "empty"
 	assertFileContainsMatch "^export YARN_ENABLE_GLOBAL_CACHE=false$" "${bp_dir}/export"
 	assertFileContainsMatch "^export YARN_ENABLE_MIRROR=true$" "${bp_dir}/export"
 	assertFileContainsMatch "^export YARN_GLOBAL_FOLDER=.*/layers/heroku_nodejs/yarn_mirror$" "${bp_dir}/export"
@@ -517,7 +618,7 @@ testYarn4RebuildUsesMirror() {
 	assertNotCaptured "- yarn cache (not cached - skipping)"
 	assertCaptured "Build script check"
 	assertCapturedSuccessWithWarnings
-	assertMetricEqualsString "${cache_dir}" "yarn_mirror_status" "restored"
+	assertMetricEqualsString "${cache_dir}" "yarn_cache_status" "restored"
 	assertEquals "2" "$(jq .cache_usage_count "${cache_dir}/layers/heroku_nodejs/yarn_mirror.json")"
 	assertFileContainsMatch "echo-cli-npm-2\.0\.0-" <(ls "${compile_dir}/.yarn/cache")
 }
@@ -650,7 +751,7 @@ testYarn4PnpRebuildKeepsDevDependenciesInMirror() {
 	compile "yarn-4-pnp-runtime-packages" "${cache_dir}" "${env_dir}"
 	assertCapturedSuccessWithWarnings
 	assertNotCaptured "Cleaning up Yarn mirror"
-	assertMetricEqualsString "${cache_dir}" "yarn_mirror_status" "restored"
+	assertMetricEqualsString "${cache_dir}" "yarn_cache_status" "restored"
 	assertMetricEqualsRaw "${cache_dir}" "yarn_mirror_removed_archives" "0"
 	assertFileContainsMatch "^uuid-npm-9\.0\.0-.*-10c0\.zip$" <(ls "${cache_dir}/layers/heroku_nodejs/yarn_mirror/cache")
 	assertFileNotContains "uuid-npm-" <(ls "${compile_dir}/.yarn/cache")
