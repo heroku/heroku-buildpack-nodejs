@@ -10,6 +10,7 @@
 - The Yarn 1 cache is now kept even when `NODE_MODULES_CACHE=false` or `cacheDirectories` is set, or the Node.js or Yarn version changes. A `YARN_CACHE_FOLDER` config var is now ignored. ([#1886](https://github.com/heroku/heroku-buildpack-nodejs/pull/1886))
 - The `USE_YARN_CACHE` config var has been removed. Yarn 1 now caches dependencies before pruning devDependencies. ([#1886](https://github.com/heroku/heroku-buildpack-nodejs/pull/1886))
 - Yarn 2+ zero-install apps that don't use Plug'n'Play no longer include their committed cache's archives in the slug when `YARN2_SKIP_PRUNING=true` is set or `cacheFolder` is customized. ([#1887](https://github.com/heroku/heroku-buildpack-nodejs/pull/1887))
+- Yarn 4+ devDependencies are now pruned with `yarn workspaces focus --all --production` instead of the buildpack's Yarn plugin. ([#1888](https://github.com/heroku/heroku-buildpack-nodejs/pull/1888))
 
 ## [v384] - 2026-12-09
 
