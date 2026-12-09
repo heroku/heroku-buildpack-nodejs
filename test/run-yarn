@@ -418,7 +418,33 @@ testYarn2WithNodeModules() {
 	compile "yarn-2-with-node-modules"
 	assertCaptured "Running 'yarn install' with yarn.lock"
 	assertCaptured "Caching build"
+	assertCaptured "Removed 5 package archives from the Yarn cache that aren't needed at runtime"
+	assertFileNotContains ".zip" <(ls "${compile_dir}/.yarn/cache")
 	assertCapturedSuccessWithWarnings
+}
+
+# The committed cache isn't needed at runtime, even when devDependencies aren't pruned.
+testYarn2WithNodeModulesWithoutPruning() {
+	local env_dir=$(mktmpdir)
+	echo "true" >"${env_dir}/YARN2_SKIP_PRUNING"
+	compile "yarn-2-with-node-modules" "$(mktmpdir)" "${env_dir}"
+	assertCaptured "Skipping because YARN2_SKIP_PRUNING is 'true'"
+	assertCaptured "Removed 5 package archives from the Yarn cache that aren't needed at runtime"
+	assertFileNotContains ".zip" <(ls "${compile_dir}/.yarn/cache")
+	assertCapturedSuccessWithWarnings
+}
+
+# The committed cache is removed from where `cacheFolder` puts it.
+testYarn4NodeModulesCustomCacheFolder() {
+	cache_dir=$(mktmpdir)
+	compile "yarn-4-node-modules-custom-cache-folder" "${cache_dir}"
+	assertCaptured "Build script check"
+	assertCaptured "Removed 4 package archives from the Yarn cache that aren't needed at runtime"
+	assertCapturedSuccessWithWarnings
+	assertMetricEqualsRaw "${cache_dir}" "yarn_zero_install_cache_removed_archives" "4"
+	assertFileNotContains ".zip" <(ls "${compile_dir}/vendor/yarn-cache")
+	assertFileExists "${compile_dir}/node_modules/echo-cli/package.json"
+	assertFileDoesNotExist "${cache_dir}/layers/heroku_nodejs/yarn_mirror"
 }
 
 testYarn2WithoutYarnCache() {

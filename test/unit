@@ -744,20 +744,26 @@ testCleanupBerryRemovesStaleMirrorArchives() {
 	rm -rf "${cache_dir}"
 }
 
-testCleanupBerryRemovesUnusedPnpCacheArchives() {
-	local cache_dir linker out
+testCleanupBerryRemovesCacheArchivesNotNeededAtRuntime() {
+	local cache_dir strategy linker expected out
 	cache_dir=$(mktemp -d)
-	for linker in pnp node-modules pnpm; do
+	while IFS='|' read -r strategy linker expected; do
 		out=$(
-			package_managers::yarn::remove_unused_pnp_cache_archives() { echo "$*"; }
-			package_managers::yarn::cleanup_berry "/build" "${cache_dir}" "zero-install" "${linker}" "4.1.1" "/build/.yarn/cache"
+			package_managers::yarn::cleanup_berry_global_folder() { :; }
+			package_managers::yarn::remove_stale_berry_mirror_archives() { :; }
+			package_managers::yarn::remove_unused_pnp_cache_archives() { echo "pnp $*"; }
+			package_managers::yarn::remove_zero_install_cache_archives() { echo "zero-install $*"; }
+			package_managers::yarn::cleanup_berry "/build" "${cache_dir}" "${strategy}" "${linker}" "4.1.1" "/build/.yarn/cache"
 		)
-		if [[ "${linker}" == "pnp" ]]; then
-			assertEquals "${linker}" "/build 4.1.1 /build/.yarn/cache" "${out}"
-		else
-			assertEquals "${linker}" "" "${out}"
-		fi
-	done
+		assertEquals "${strategy} ${linker}" "${expected}" "${out}"
+	done <<-'EOF'
+		zero-install|pnp|pnp /build 4.1.1 /build/.yarn/cache
+		zero-install|node-modules|zero-install /build /build/.yarn/cache
+		zero-install|pnpm|zero-install /build /build/.yarn/cache
+		mirror|pnp|pnp /build 4.1.1 /build/.yarn/cache
+		mirror|node-modules|
+		mirror|pnpm|
+	EOF
 	rm -rf "${cache_dir}"
 }
 
@@ -945,6 +951,43 @@ testRemoveUnusedPnpCacheArchivesBeforeYarn241() {
 	assertContains "${out}" "couldn't be determined: Yarn 2.4.0 is older than 2.4.1"
 	assertEquals "${count}" "$(_listFiles "${app}/.yarn/cache" | wc -l)"
 	rm -rf "${app}"
+}
+
+# Runs remove_zero_install_cache_archives with stubbed build data, printing its output followed by
+# the build data it recorded.
+_removeZeroInstallCacheArchives() {
+	(
+		build_data::set_raw() { echo "build_data $1=$2"; }
+		package_managers::yarn::remove_zero_install_cache_archives "$@" 2>&1
+	)
+}
+
+testRemoveZeroInstallCacheArchives() {
+	local app out
+	app=$(mktemp -d)
+	mkdir -p "${app}/.yarn/cache"
+	touch "${app}/.yarn/cache/"{debug-npm-4.2.0-abc-def.zip,ms-npm-2.1.2-abc-def.zip,.gitignore}
+	out=$(_removeZeroInstallCacheArchives "${app}" "${app}/.yarn/cache")
+	assertContains "${out}" "Cleaning up Yarn cache"
+	assertContains "${out}" "Removed 2 package archives from the Yarn cache that aren't needed at runtime"
+	assertContains "${out}" "build_data yarn_zero_install_cache_removed_archives=2"
+	assertEquals ".gitignore" "$(_listFiles "${app}/.yarn/cache")"
+
+	out=$(_removeZeroInstallCacheArchives "${app}" "${app}/.yarn/cache")
+	assertNotContains "${out}" "Cleaning up Yarn cache"
+	assertContains "${out}" "build_data yarn_zero_install_cache_removed_archives=0"
+	rm -rf "${app}"
+}
+
+testRemoveZeroInstallCacheArchivesSkipsCacheOutsideApp() {
+	local app cache out
+	app=$(mktemp -d)
+	cache=$(mktemp -d)
+	touch "${cache}/debug-npm-4.2.0-abc-def.zip"
+	out=$(_removeZeroInstallCacheArchives "${app}" "${cache}")
+	assertEquals "" "${out}"
+	assertEquals "debug-npm-4.2.0-abc-def.zip" "$(_listFiles "${cache}")"
+	rm -rf "${app}" "${cache}"
 }
 
 # Creates an app whose cache folder (.yarn/cache) holds the first list of archives and whose mirror

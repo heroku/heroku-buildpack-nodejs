@@ -344,6 +344,8 @@ function package_managers::yarn::cleanup_berry() {
 	fi
 	if [[ "${node_linker}" == "pnp" ]]; then
 		package_managers::yarn::remove_unused_pnp_cache_archives "${build_dir}" "${yarn_version}" "${cache_folder}"
+	elif [[ "${cache_strategy}" == "zero-install" ]]; then
+		package_managers::yarn::remove_zero_install_cache_archives "${build_dir}" "${cache_folder}"
 	fi
 }
 
@@ -601,7 +603,39 @@ function package_managers::yarn::remove_unused_pnp_cache_archives() {
 		fi
 	done
 	build_data::set_raw "yarn_pnp_cache_removed_archives" "${removed}"
+	package_managers::yarn::_print_removed_cache_archives "${removed}"
+}
 
+# A committed (zero-install) Yarn cache holds an archive for every package, including dev
+# dependencies, and is shipped in the slug. Apps that don't use Plug'n'Play install packages into
+# `node_modules`, so none of the archives are needed at runtime and they're removed from the slug.
+# Only a cache folder inside the app is cleaned up. Must run after every step that may run Yarn,
+# and only for apps that don't use Plug'n'Play (see cleanup_berry).
+#
+# Usage:
+# ```
+# package_managers::yarn::remove_zero_install_cache_archives "${BUILD_DIR}" "${BERRY_CACHE_FOLDER}"
+# ```
+function package_managers::yarn::remove_zero_install_cache_archives() {
+	local build_dir="${1}"
+	local cache_folder="${2}"
+
+	if [[ "${cache_folder}" != "${build_dir}"/* ]]; then
+		return 0
+	fi
+
+	local archive removed=0
+	for archive in "${cache_folder}"/*.zip; do
+		[[ -f "${archive}" ]] || continue
+		rm -f "${archive}"
+		removed=$((removed + 1))
+	done
+	build_data::set_raw "yarn_zero_install_cache_removed_archives" "${removed}"
+	package_managers::yarn::_print_removed_cache_archives "${removed}"
+}
+
+function package_managers::yarn::_print_removed_cache_archives() {
+	local removed="${1}"
 	if [[ "${removed}" -gt 0 ]]; then
 		output::step "Cleaning up Yarn cache"
 		if [[ "${removed}" -eq 1 ]]; then
@@ -1349,12 +1383,6 @@ function package_managers::yarn::_prune_berry_devdependencies() {
 	fi
 
 	build_data::set_duration "prune_dev_dependencies_time" "${start}"
-
-	# shellcheck disable=SC2310 # invoked in a condition so set -e is disabled inside; a false result just skips the cache cleanup
-	if package_managers::yarn::berry_node_modules_enabled "${build_dir}"; then
-		output::info "Removing local yarn cache to reduce slug size"
-		rm -rf "${build_dir}/.yarn/cache"
-	fi
 	build_data::set_raw "skipped_prune" "false"
 }
 
@@ -1530,15 +1558,6 @@ function package_managers::yarn::fail_missing_yarn_vendor() {
 		)
 		failure::emit failure
 	fi
-}
-
-function package_managers::yarn::berry_node_modules_enabled() {
-	local build_dir="${1}"
-	local node_linker
-
-	node_linker=$(utils::yaml::read "${build_dir}/.yarnrc.yml" '.nodeLinker' 2>/dev/null)
-
-	[[ "${node_linker}" == "node-modules" ]]
 }
 
 function package_managers::yarn::get_major_version() {
