@@ -337,6 +337,8 @@ function package_managers::yarn::cleanup_berry() {
 		local mirror_dir
 		mirror_dir=$(package_managers::yarn::_berry_mirror_dir "${cache_dir}")
 		package_managers::yarn::cleanup_berry_global_folder "${mirror_dir}"
+		# Runs before any archives are removed from the cache folder
+		package_managers::yarn::remove_stale_berry_mirror_archives "${build_dir}" "${mirror_dir}" "${cache_folder}"
 	fi
 	if [[ "${node_linker}" == "pnp" ]]; then
 		package_managers::yarn::remove_unused_pnp_cache_archives "${build_dir}" "${yarn_version}" "${cache_folder}"
@@ -437,6 +439,73 @@ function package_managers::yarn::cleanup_berry_global_folder() {
 
 			Files other than the Yarn mirror may be kept in the build cache.
 		EOF
+	fi
+}
+
+# Yarn never removes anything from its mirror, so it would grow with every dependency change. After
+# install, the cache folder holds an archive for every package in the lockfile, so mirror archives
+# without a matching cache folder archive are removed. Must run after every step that may run Yarn
+# and before any archives are removed from the cache folder (see cleanup_berry).
+#
+# Archives are named `<slug>-<suffix>.zip` in both folders. The slug identifies the package and is
+# what Yarn uses to find an archive in the mirror. The suffix is the cache key in the mirror and the
+# cache key or checksum in the cache folder, so only slugs are compared. When the cache key changes
+# (e.g. a Yarn upgrade or a different `compressionLevel`), Yarn writes a new mirror archive for the
+# same slug and leaves the old one behind, so mirror archives without the lockfile's cache key are
+# removed too. Without a cache key, every archive for a used slug is kept.
+#
+# Usage:
+# ```
+# package_managers::yarn::remove_stale_berry_mirror_archives "${BUILD_DIR}" "${YARN_GLOBAL_FOLDER}" "${BERRY_CACHE_FOLDER}"
+# ```
+function package_managers::yarn::remove_stale_berry_mirror_archives() {
+	local build_dir="${1}"
+	local global_folder="${2}"
+	local cache_folder="${3}"
+	# Yarn stores the mirror in the `cache` folder of the global folder
+	local mirror_folder="${global_folder}/cache"
+
+	if [[ ! -d "${mirror_folder}" ]]; then
+		return 0
+	fi
+
+	local cache_key
+	cache_key=$(utils::yaml::read "${build_dir}/yarn.lock" '.__metadata.cacheKey' 2>/dev/null)
+	if [[ "${cache_key}" == "null" ]]; then
+		cache_key=""
+	fi
+
+	local archive name
+	local -A used_slugs=()
+	for archive in "${cache_folder}"/*.zip; do
+		name="${archive##*/}"
+		name="${name%.zip}"
+		if [[ -f "${archive}" && "${name}" == *-* ]]; then
+			used_slugs["${name%-*}"]=1
+		fi
+	done
+
+	local removed=0
+	for archive in "${mirror_folder}"/*.zip; do
+		name="${archive##*/}"
+		name="${name%.zip}"
+		if [[ ! -f "${archive}" || "${name}" != *-* ]]; then
+			continue
+		fi
+		if [[ -z "${used_slugs["${name%-*}"]:-}" ]] || [[ -n "${cache_key}" && "${name##*-}" != "${cache_key}" ]]; then
+			rm -f "${archive}"
+			removed=$((removed + 1))
+		fi
+	done
+	build_data::set_raw "yarn_mirror_removed_archives" "${removed}"
+
+	if [[ "${removed}" -gt 0 ]]; then
+		output::step "Cleaning up Yarn mirror"
+		if [[ "${removed}" -eq 1 ]]; then
+			output::info "Removed 1 unused package archive from the Yarn mirror"
+		else
+			output::info "Removed ${removed} unused package archives from the Yarn mirror"
+		fi
 	fi
 }
 

@@ -6,6 +6,7 @@
 - Yarn 4+ dependencies are now cached between builds, and Plug'n'Play apps without a committed cache now include their dependencies in the slug. Previously Yarn 4's global cache was used, which ignored the buildpack's cache folder. ([#XXXX](https://github.com/heroku/heroku-buildpack-nodejs/pull/XXXX))
 - Yarn 2+ dependencies are now cached in a mirror that only exists at build time, so apps using the `node-modules` linker no longer include Yarn's package archives in the slug. The mirror is kept between builds even when `NODE_MODULES_CACHE=false` is set or `cacheDirectories` is set in `package.json`. The first build after this change installs dependencies without a cache. ([#XXXX](https://github.com/heroku/heroku-buildpack-nodejs/pull/XXXX))
 - Yarn 2.4.1+ Plug'n'Play apps no longer include package archives that Plug'n'Play doesn't load at runtime in the slug, such as the originals of packages patched by Yarn and unplugged packages. ([#XXXX](https://github.com/heroku/heroku-buildpack-nodejs/pull/XXXX))
+- Package archives for dependencies an app no longer uses are now removed from the Yarn 2+ mirror, and pruning devDependencies no longer removes their archives from it, so later builds don't download them again. Plug'n'Play apps using Yarn older than 2.4.1 now include devDependency archives in the slug. ([#XXXX](https://github.com/heroku/heroku-buildpack-nodejs/pull/XXXX))
 
 ## [v380] - 2026-11-19
 

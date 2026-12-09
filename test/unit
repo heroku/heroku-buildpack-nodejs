@@ -661,12 +661,36 @@ testCleanupBerry() {
 	mirror_dir="${cache_dir}/layers/heroku_nodejs/yarn_mirror"
 	mkdir -p "${mirror_dir}/cache" "${mirror_dir}/metadata"
 
-	package_managers::yarn::cleanup_berry "/build" "${cache_dir}" "zero-install" "node-modules" "4.1.1" "/build/.yarn/cache"
+	(
+		build_data::set_raw() { :; }
+		package_managers::yarn::cleanup_berry "/build" "${cache_dir}" "zero-install" "node-modules" "4.1.1" "/build/.yarn/cache"
+	)
 	assertTrue "not cleaned up for zero-install" "[[ -d ${mirror_dir}/metadata ]]"
 
-	package_managers::yarn::cleanup_berry "/build" "${cache_dir}" "mirror" "node-modules" "4.1.1" "/tmp/yarncache"
+	(
+		build_data::set_raw() { :; }
+		package_managers::yarn::cleanup_berry "/build" "${cache_dir}" "mirror" "node-modules" "4.1.1" "/tmp/yarncache"
+	)
 	assertEquals "cache" "$(ls -A "${mirror_dir}")"
 
+	rm -rf "${cache_dir}"
+}
+
+testCleanupBerryRemovesStaleMirrorArchives() {
+	local cache_dir strategy out
+	cache_dir=$(mktemp -d)
+	for strategy in mirror zero-install; do
+		out=$(
+			package_managers::yarn::cleanup_berry_global_folder() { :; }
+			package_managers::yarn::remove_stale_berry_mirror_archives() { echo "$*"; }
+			package_managers::yarn::cleanup_berry "/build" "${cache_dir}" "${strategy}" "node-modules" "4.1.1" "/tmp/yarncache"
+		)
+		if [[ "${strategy}" == "mirror" ]]; then
+			assertEquals "${strategy}" "/build ${cache_dir}/layers/heroku_nodejs/yarn_mirror /tmp/yarncache" "${out}"
+		else
+			assertEquals "${strategy}" "" "${out}"
+		fi
+	done
 	rm -rf "${cache_dir}"
 }
 
@@ -871,6 +895,152 @@ testRemoveUnusedPnpCacheArchivesBeforeYarn241() {
 	assertContains "${out}" "couldn't be determined: Yarn 2.4.0 is older than 2.4.1"
 	assertEquals "${count}" "$(_listFiles "${app}/.yarn/cache" | wc -l)"
 	rm -rf "${app}"
+}
+
+# Creates an app whose cache folder (.yarn/cache) holds the first list of archives and whose mirror
+# (global/cache) holds the second, separated by `--`, with the given lockfile cache key ("" for no
+# lockfile). Prints the app directory.
+_createMirrorApp() {
+	local cache_key="${1}"
+	shift
+	local app folder="cache" archive
+	app=$(mktemp -d)
+	mkdir -p "${app}/.yarn/cache" "${app}/global/cache"
+	if [[ -n "${cache_key}" ]]; then
+		printf '__metadata:\n  version: 8\n  cacheKey: %s\n' "${cache_key}" >"${app}/yarn.lock"
+	fi
+	for archive in "$@"; do
+		if [[ "${archive}" == "--" ]]; then
+			folder="mirror"
+		elif [[ "${folder}" == "cache" ]]; then
+			touch "${app}/.yarn/cache/${archive}"
+		else
+			touch "${app}/global/cache/${archive}"
+		fi
+	done
+	echo "${app}"
+}
+
+# Runs remove_stale_berry_mirror_archives with stubbed build data, printing its output followed by
+# the build data it recorded.
+_removeStaleBerryMirrorArchives() {
+	local app="${1}"
+	(
+		build_data::set_raw() { echo "build_data $1=$2"; }
+		package_managers::yarn::remove_stale_berry_mirror_archives "${app}" "${app}/global" "${app}/.yarn/cache" 2>&1
+	)
+}
+
+testRemoveStaleBerryMirrorArchivesMatchesBySlug() {
+	local app out
+	# Yarn 4 names cache folder archives with the checksum and mirror archives with the cache key
+	app=$(_createMirrorApp "10c0" \
+		"@types-node-npm-20.0.0-1234567890-abcdef0123.zip" \
+		"express-npm-4.21.2-cb2e2a2f28-38168fd0a3.zip" \
+		"resolve-patch-4254c24959-0b0f0e7a2a.zip" \
+		-- \
+		"@types-node-npm-20.0.0-1234567890-10c0.zip" \
+		"dotenv-npm-16.6.1-01334288ea-10c0.zip" \
+		"express-npm-4.21.2-cb2e2a2f28-10c0.zip" \
+		"express-npm-4.21.1-5a3d1e8b0c-10c0.zip" \
+		"resolve-patch-4254c24959-10c0.zip")
+	out=$(_removeStaleBerryMirrorArchives "${app}")
+	assertContains "${out}" "Cleaning up Yarn mirror"
+	assertContains "${out}" "Removed 2 unused package archives from the Yarn mirror"
+	assertContains "${out}" "build_data yarn_mirror_removed_archives=2"
+	assertEquals "$(printf '%s\n' "@types-node-npm-20.0.0-1234567890-10c0.zip" "express-npm-4.21.2-cb2e2a2f28-10c0.zip" "resolve-patch-4254c24959-10c0.zip" | sort)" "$(_listFiles "${app}/global/cache")"
+
+	out=$(_removeStaleBerryMirrorArchives "${app}")
+	assertNotContains "${out}" "Cleaning up Yarn mirror"
+	assertContains "${out}" "build_data yarn_mirror_removed_archives=0"
+	rm -rf "${app}"
+}
+
+testRemoveStaleBerryMirrorArchivesWithCacheKeySuffixes() {
+	local app out
+	# Archives without a checksum use the cache key in the cache folder too (e.g. Yarn 2 and 3)
+	app=$(_createMirrorApp "8" \
+		"accepts-npm-1.3.8-9a812371c9-8.zip" \
+		-- \
+		"accepts-npm-1.3.8-9a812371c9-8.zip" \
+		"ms-npm-2.1.3-81ff3cfac1-8.zip")
+	out=$(_removeStaleBerryMirrorArchives "${app}")
+	assertContains "${out}" "Removed 1 unused package archive from the Yarn mirror"
+	assertEquals "accepts-npm-1.3.8-9a812371c9-8.zip" "$(_listFiles "${app}/global/cache")"
+	rm -rf "${app}"
+}
+
+testRemoveStaleBerryMirrorArchivesAfterCacheKeyChange() {
+	local app
+	app=$(_createMirrorApp "10c9" \
+		"express-npm-4.21.2-cb2e2a2f28-38168fd0a3.zip" \
+		-- \
+		"express-npm-4.21.2-cb2e2a2f28-10c0.zip" \
+		"express-npm-4.21.2-cb2e2a2f28-10c9.zip")
+	_removeStaleBerryMirrorArchives "${app}" >/dev/null
+	assertEquals "express-npm-4.21.2-cb2e2a2f28-10c9.zip" "$(_listFiles "${app}/global/cache")"
+	rm -rf "${app}"
+}
+
+testRemoveStaleBerryMirrorArchivesWithoutACacheKey() {
+	local app
+	app=$(_createMirrorApp "" \
+		"express-npm-4.21.2-cb2e2a2f28-38168fd0a3.zip" \
+		-- \
+		"dotenv-npm-16.6.1-01334288ea-10c0.zip" \
+		"express-npm-4.21.2-cb2e2a2f28-10c0.zip" \
+		"express-npm-4.21.2-cb2e2a2f28-10c9.zip")
+	_removeStaleBerryMirrorArchives "${app}" >/dev/null
+	assertEquals "$(printf '%s\n' "express-npm-4.21.2-cb2e2a2f28-10c0.zip" "express-npm-4.21.2-cb2e2a2f28-10c9.zip" | sort)" "$(_listFiles "${app}/global/cache")"
+	rm -rf "${app}"
+}
+
+testRemoveStaleBerryMirrorArchivesIgnoresUnrecognizedFiles() {
+	local app
+	app=$(_createMirrorApp "10c0" -- "notes.txt" "archive.zip")
+	_removeStaleBerryMirrorArchives "${app}" >/dev/null
+	assertEquals "$(printf '%s\n' "archive.zip" "notes.txt" | sort)" "$(_listFiles "${app}/global/cache")"
+	rm -rf "${app}"
+}
+
+testRemoveStaleBerryMirrorArchivesWithoutAMirror() {
+	local app out
+	app=$(_createMirrorApp "10c0" "express-npm-4.21.2-cb2e2a2f28-38168fd0a3.zip")
+	rm -rf "${app}/global"
+	out=$(_removeStaleBerryMirrorArchives "${app}")
+	assertEquals "0" "$?"
+	assertEquals "" "${out}"
+	rm -rf "${app}"
+}
+
+# Checks the mirror archives removed for a Yarn mirror fixture against the ones Yarn reports are
+# stale (see test/unit-fixtures/yarn-data/README.md).
+_assertMirrorFixtureStaleArchives() {
+	local fixture="test/unit-fixtures/yarn-data/${1}"
+	local app archive removed
+	app=$(mktemp -d)
+	mkdir -p "${app}/.yarn/cache" "${app}/global/cache"
+	cp "${fixture}/yarn.lock" "${app}/yarn.lock"
+	while IFS= read -r archive; do
+		touch "${app}/.yarn/cache/${archive}"
+	done <"${fixture}/cache-archives.txt"
+	while IFS= read -r archive; do
+		touch "${app}/global/cache/${archive}"
+	done <"${fixture}/mirror-archives.txt"
+
+	_removeStaleBerryMirrorArchives "${app}" >/dev/null
+	removed=$(comm -23 <(LC_ALL=C sort "${fixture}/mirror-archives.txt") <(_listFiles "${app}/global/cache" | LC_ALL=C sort))
+	assertEquals "${1}" "$(LC_ALL=C sort "${fixture}/expected-stale-archives.txt")" "${removed}"
+	rm -rf "${app}"
+}
+
+testRemoveStaleBerryMirrorArchivesFixtures() {
+	local version change
+	for version in 2.4.1 3.8.7 4.19.0; do
+		for change in dependencies-removed cache-key-changed; do
+			_assertMirrorFixtureStaleArchives "yarn-${version}-${change}"
+		done
+	done
 }
 
 testMultipleLockfilesFixStepsTwoManagers() {

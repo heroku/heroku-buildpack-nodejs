@@ -57,7 +57,6 @@ var plugin = (() => {
         async (report2) => {
           try {
             await project.install({ cache, report: report2, persistProject: false });
-            await project.cacheCleanup({ cache, report: report2 });
             await project.persistInstallStateFile();
           } catch (e) {
             console.warn(

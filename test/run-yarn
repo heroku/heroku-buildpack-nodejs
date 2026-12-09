@@ -251,8 +251,10 @@ testYarn2() {
 	assertCaptured "Running 'yarn install' with yarn.lock"
 	assertCaptured "Build script check"
 	assertCaptured "Running 'yarn heroku prune'"
-	assertCaptured "@types-node-npm-16.11.26-6163d95b7d-478d5c315f.zip appears to be unused - removing"
-	assertCaptured "uuid-npm-9.0.0-46c41e3e43-5a7f936a25.zip appears to be unused - removing"
+	# Plug'n'Play data can't be trusted before Yarn 2.4.1, so every archive ships in the slug
+	assertCaptured "Kept every package archive in the Yarn cache because the archives used by Plug'n'Play couldn't be determined: Yarn 2.4.0 is older than 2.4.1"
+	assertFileContainsMatch "^@types-node-npm-" <(ls "${compile_dir}/.yarn/cache")
+	assertFileContainsMatch "^uuid-npm-" <(ls "${compile_dir}/.yarn/cache")
 	assertCapturedSuccessWithWarnings
 }
 
@@ -261,8 +263,9 @@ testYarn2WithPackageManager() {
 	assertCaptured "Running 'yarn install' with yarn.lock"
 	assertCaptured "Build script check"
 	assertCaptured "Running 'yarn heroku prune'"
-	assertCaptured "@types-node-npm-16.11.26-6163d95b7d-478d5c315f.zip appears to be unused - removing"
-	assertCaptured "uuid-npm-9.0.0-46c41e3e43-5a7f936a25.zip appears to be unused - removing"
+	assertCaptured "Removed 2 package archives from the Yarn cache that aren't needed at runtime"
+	assertFileNotContains "@types-node-npm-" <(ls "${compile_dir}/.yarn/cache")
+	assertFileNotContains "uuid-npm-" <(ls "${compile_dir}/.yarn/cache")
 	assertCapturedSuccessWithWarnings
 }
 
@@ -271,8 +274,9 @@ testYarn2Engine() {
 	assertCaptured "Running 'yarn install' with yarn.lock"
 	assertCaptured "Build script check"
 	assertCaptured "Running 'yarn heroku prune'"
-	assertCaptured "@types-node-npm-16.11.26-6163d95b7d-478d5c315f.zip appears to be unused - removing"
-	assertCaptured "uuid-npm-9.0.0-46c41e3e43-5a7f936a25.zip appears to be unused - removing"
+	assertCaptured "Removed 2 package archives from the Yarn cache that aren't needed at runtime"
+	assertFileNotContains "@types-node-npm-" <(ls "${compile_dir}/.yarn/cache")
+	assertFileNotContains "uuid-npm-" <(ls "${compile_dir}/.yarn/cache")
 	assertCapturedSuccessWithWarnings
 }
 
@@ -283,8 +287,10 @@ testYarn2WithYarn2SkipPruningFalse() {
 	assertCaptured "Running 'yarn install' with yarn.lock"
 	assertCaptured "Build script check"
 	assertCaptured "Running 'yarn heroku prune'"
-	assertCaptured "@types-node-npm-16.11.26-6163d95b7d-478d5c315f.zip appears to be unused - removing"
-	assertCaptured "uuid-npm-9.0.0-46c41e3e43-5a7f936a25.zip appears to be unused - removing"
+	# Plug'n'Play data can't be trusted before Yarn 2.4.1, so every archive ships in the slug
+	assertCaptured "Kept every package archive in the Yarn cache because the archives used by Plug'n'Play couldn't be determined: Yarn 2.4.0 is older than 2.4.1"
+	assertFileContainsMatch "^@types-node-npm-" <(ls "${compile_dir}/.yarn/cache")
+	assertFileContainsMatch "^uuid-npm-" <(ls "${compile_dir}/.yarn/cache")
 	assertCapturedSuccessWithWarnings
 }
 
@@ -372,8 +378,9 @@ testYarn3() {
 	assertCaptured "Running 'yarn install' with yarn.lock"
 	assertCaptured "Build script check"
 	assertCaptured "Running 'yarn heroku prune'"
-	assertCaptured "@types-node-npm-16.11.26-6163d95b7d-57757caaba.zip appears to be unused - removing"
-	assertCaptured "uuid-npm-9.0.0-46c41e3e43-8dd2c83c43.zip appears to be unused - removing"
+	assertCaptured "Removed 2 package archives from the Yarn cache that aren't needed at runtime"
+	assertFileNotContains "@types-node-npm-" <(ls "${compile_dir}/.yarn/cache")
+	assertFileNotContains "uuid-npm-" <(ls "${compile_dir}/.yarn/cache")
 	assertCapturedSuccessWithWarnings
 	assertPnpRequire "require('echo-cli/package.json')"
 }
@@ -383,8 +390,9 @@ testYarn3WithPackageManager() {
 	assertCaptured "Running 'yarn install' with yarn.lock"
 	assertCaptured "Build script check"
 	assertCaptured "Running 'yarn heroku prune'"
-	assertCaptured "@types-node-npm-16.11.26-6163d95b7d-57757caaba.zip appears to be unused - removing"
-	assertCaptured "uuid-npm-9.0.0-46c41e3e43-8dd2c83c43.zip appears to be unused - removing"
+	assertCaptured "Removed 2 package archives from the Yarn cache that aren't needed at runtime"
+	assertFileNotContains "@types-node-npm-" <(ls "${compile_dir}/.yarn/cache")
+	assertFileNotContains "uuid-npm-" <(ls "${compile_dir}/.yarn/cache")
 	assertCapturedSuccessWithWarnings
 }
 
@@ -393,8 +401,9 @@ testYarn3WithEngine() {
 	assertCaptured "Running 'yarn install' with yarn.lock"
 	assertCaptured "Build script check"
 	assertCaptured "Running 'yarn heroku prune'"
-	assertCaptured "@types-node-npm-16.11.26-6163d95b7d-57757caaba.zip appears to be unused - removing"
-	assertCaptured "uuid-npm-9.0.0-46c41e3e43-8dd2c83c43.zip appears to be unused - removing"
+	assertCaptured "Removed 2 package archives from the Yarn cache that aren't needed at runtime"
+	assertFileNotContains "@types-node-npm-" <(ls "${compile_dir}/.yarn/cache")
+	assertFileNotContains "uuid-npm-" <(ls "${compile_dir}/.yarn/cache")
 	assertCapturedSuccessWithWarnings
 }
 
@@ -601,10 +610,12 @@ testYarn4PnpRemovesUnusedCacheArchives() {
 	cache_dir=$(mktmpdir)
 	compile "yarn-4-pnp-runtime-packages" "${cache_dir}"
 	assertCaptured "Cleaning up Yarn cache"
-	assertCaptured "Removed 2 package archives from the Yarn cache that aren't needed at runtime"
+	assertCaptured "Removed 3 package archives from the Yarn cache that aren't needed at runtime"
 	assertNotCaptured "Kept every package archive"
+	assertNotCaptured "Cleaning up Yarn mirror"
 	assertCapturedSuccessWithWarnings
-	assertMetricEqualsRaw "${cache_dir}" "yarn_pnp_cache_removed_archives" "2"
+	assertMetricEqualsRaw "${cache_dir}" "yarn_pnp_cache_removed_archives" "3"
+	assertMetricEqualsRaw "${cache_dir}" "yarn_mirror_removed_archives" "0"
 	assertFileContainsMatch "^resolve-patch-" <(ls "${compile_dir}/.yarn/cache")
 	assertFileContainsMatch "^debug-npm-" <(ls "${compile_dir}/.yarn/cache")
 	assertFileNotContains "resolve-npm-" <(ls "${compile_dir}/.yarn/cache")
@@ -613,6 +624,7 @@ testYarn4PnpRemovesUnusedCacheArchives() {
 	assertPnpRequire "require('debug'); require('depd'); require('resolve')"
 	# The mirror still has every archive, so the next build doesn't need to download them
 	assertFileContainsMatch "^resolve-npm-1\.22\.8-.*-10c0\.zip$" <(ls "${cache_dir}/layers/heroku_nodejs/yarn_mirror/cache")
+	assertFileContainsMatch "^uuid-npm-9\.0\.0-.*-10c0\.zip$" <(ls "${cache_dir}/layers/heroku_nodejs/yarn_mirror/cache")
 
 	# Buildpacks that run after this one (like Ruby's `assets:precompile`) can reinstall the removed
 	# archives from the mirror with the exported environment.
@@ -624,6 +636,39 @@ testYarn4PnpRemovesUnusedCacheArchives() {
 	) >/dev/null 2>&1
 	assertEquals "install from the exported environment" "0" "$?"
 	assertPnpRequire "require('uuid')"
+}
+
+# Pruning devDependencies must not remove their archives from the mirror, or the next build would
+# need to download them again.
+testYarn4PnpRebuildKeepsDevDependenciesInMirror() {
+	cache_dir=$(mktmpdir)
+	compile "yarn-4-pnp-runtime-packages" "${cache_dir}"
+	assertCapturedSuccessWithWarnings
+
+	env_dir=$(mktmpdir)
+	echo "http://127.0.0.1:9" >"${env_dir}/YARN_NPM_REGISTRY_SERVER"
+	compile "yarn-4-pnp-runtime-packages" "${cache_dir}" "${env_dir}"
+	assertCapturedSuccessWithWarnings
+	assertNotCaptured "Cleaning up Yarn mirror"
+	assertMetricEqualsString "${cache_dir}" "yarn_mirror_status" "restored"
+	assertMetricEqualsRaw "${cache_dir}" "yarn_mirror_removed_archives" "0"
+	assertFileContainsMatch "^uuid-npm-9\.0\.0-.*-10c0\.zip$" <(ls "${cache_dir}/layers/heroku_nodejs/yarn_mirror/cache")
+	assertFileNotContains "uuid-npm-" <(ls "${compile_dir}/.yarn/cache")
+}
+
+# Archives of packages the app no longer depends on are removed from the mirror.
+testYarn4RebuildRemovesStaleMirrorArchives() {
+	cache_dir=$(mktmpdir)
+	compile "yarn-4-pnp-runtime-packages" "${cache_dir}"
+	assertCapturedSuccessWithWarnings
+
+	compile "yarn-4-without-cache" "${cache_dir}"
+	assertCapturedSuccessWithWarnings
+	assertCaptured "Cleaning up Yarn mirror"
+	assertCaptured "unused package archives from the Yarn mirror"
+	assertFileNotContains "resolve-" <(ls "${cache_dir}/layers/heroku_nodejs/yarn_mirror/cache")
+	assertFileContainsMatch "^uuid-npm-9\.0\.0-.*-10c0\.zip$" <(ls "${cache_dir}/layers/heroku_nodejs/yarn_mirror/cache")
+	assertFileContainsMatch "^echo-cli-npm-2\.0\.0-.*-10c0\.zip$" <(ls "${cache_dir}/layers/heroku_nodejs/yarn_mirror/cache")
 }
 
 # bin/test-compile doesn't prune dev dependencies, so their archives are kept for the tests.

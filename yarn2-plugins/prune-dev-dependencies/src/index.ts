@@ -25,7 +25,6 @@ class HerokuPruneDevDependenciesCommand extends Command<CommandContext> {
       async (report: StreamReport) => {
         try {
           await project.install({ cache, report, persistProject: false })
-          await project.cacheCleanup({ cache, report })
           await project.persistInstallStateFile()
         } catch (e) {
           console.warn(
