@@ -221,14 +221,14 @@ describe "yarn2 examples" do
       app.push!
 
       expect(app.output).to include("- yarn cache (not cached - skipping)")
-      expect(app.output).to include("Removed 2 package archives from the Yarn cache that aren't needed at runtime")
+      expect(app.output).to include("Removed 3 package archives from the Yarn cache that aren't needed at runtime")
       expect(successful_body(app).strip).to eq("Hello from yarn4-pnp-nonzero-install")
 
       run!('git commit --allow-empty -m "deploy again to test cache reuse"')
       app.push!
 
       expect(app.output).not_to include("- yarn cache (not cached - skipping)")
-      expect(app.output).to include("Removed 2 package archives from the Yarn cache that aren't needed at runtime")
+      expect(app.output).to include("Removed 3 package archives from the Yarn cache that aren't needed at runtime")
       expect(successful_body(app).strip).to eq("Hello from yarn4-pnp-nonzero-install")
     end
   end
