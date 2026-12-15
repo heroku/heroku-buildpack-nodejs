@@ -63,33 +63,17 @@ cache::get_cache_directories() {
 	fi
 }
 
-# YARN, YARN_2, PNPM, and USE_NPM_INSTALL are globals set by the caller (bin/compile).
+# YARN, PNPM, and USE_NPM_INSTALL are globals set by the caller (bin/compile).
 # shellcheck disable=SC2154
 cache::restore_default_cache_directories() {
 	local build_dir=${1:-}
 	local cache_dir=${2:-}
-	local yarn_cache_dir=${3:-}
-	local npm_cache=${4:-}
-	local pnpm_cache_dir=${5:-}
+	local npm_cache=${3:-}
+	local pnpm_cache_dir=${4:-}
 
 	if [[ "${YARN}" == "true" ]]; then
-		if [[ "${YARN_2}" == "true" ]]; then
-			# Yarn 2+ dependencies are cached separately and reported by bin/compile
-			:
-		elif [[ -e "${cache_dir}/node/cache/yarn" ]]; then
-			rm -rf "${yarn_cache_dir}"
-			mkdir -p "$(dirname "${yarn_cache_dir}")"
-			mv "${cache_dir}/node/cache/yarn" "${yarn_cache_dir}"
-			if [[ -d "${yarn_cache_dir}/yarn" ]]; then
-				# Older versions of the buildpack may have created nested yarn caches.
-				# This will remove the nested cache. This correction may be removed in
-				# the near future.
-				rm -rf "${yarn_cache_dir}/yarn"
-			fi
-			output::info "- yarn cache"
-		else
-			output::info "- yarn cache (not cached - skipping)"
-		fi
+		# Yarn dependencies are cached separately and reported by bin/compile
+		:
 	elif [[ "${PNPM}" == "true" ]]; then
 		if [[ -d "${cache_dir}/node/cache/pnpm" ]]; then
 			rm -rf "${pnpm_cache_dir}"
@@ -174,23 +158,17 @@ cache::clear_cache() {
 	mkdir -p "${cache_dir}/node/cache"
 }
 
-# YARN, YARN_2, PNPM, and USE_NPM_INSTALL are globals set by the caller (bin/compile).
+# YARN, PNPM, and USE_NPM_INSTALL are globals set by the caller (bin/compile).
 # shellcheck disable=SC2154
 cache::save_default_cache_directories() {
 	local build_dir=${1:-}
 	local cache_dir=${2:-}
-	local yarn_cache_dir=${3:-}
-	local npm_cache=${4:-}
-	local pnpm_cache_dir=${5:-}
+	local npm_cache=${3:-}
+	local pnpm_cache_dir=${4:-}
 
 	if [[ "${YARN}" == "true" ]]; then
-		if [[ "${YARN_2}" == "true" ]]; then
-			# Yarn 2+ dependencies are cached separately and reported by bin/compile
-			:
-		elif [[ -d "${yarn_cache_dir}" ]]; then
-			mv "${yarn_cache_dir}" "${cache_dir}/node/cache/yarn"
-			output::info "- yarn cache"
-		fi
+		# Yarn dependencies are cached separately and reported by bin/compile
+		:
 	elif [[ "${PNPM}" == "true" ]]; then
 		if [[ -d "${pnpm_cache_dir}" ]]; then
 			mv "${pnpm_cache_dir}" "${cache_dir}/node/cache/pnpm"
