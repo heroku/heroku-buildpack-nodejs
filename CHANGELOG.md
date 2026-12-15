@@ -9,6 +9,7 @@
 - Unused package archives are now removed from the Yarn 2+ mirror, and devDependency archives are kept in it so they aren't downloaded again. Plug'n'Play apps using Yarn older than 2.4.1 now include devDependency archives in the slug. ([#1885](https://github.com/heroku/heroku-buildpack-nodejs/pull/1885))
 - The Yarn 1 cache is now kept even when `NODE_MODULES_CACHE=false` or `cacheDirectories` is set, or the Node.js or Yarn version changes. A `YARN_CACHE_FOLDER` config var is now ignored. ([#1886](https://github.com/heroku/heroku-buildpack-nodejs/pull/1886))
 - The `USE_YARN_CACHE` config var has been removed. Yarn 1 now caches dependencies before pruning devDependencies. ([#1886](https://github.com/heroku/heroku-buildpack-nodejs/pull/1886))
+- Yarn 2+ zero-install apps that don't use Plug'n'Play no longer include their committed cache's archives in the slug when `YARN2_SKIP_PRUNING=true` is set or `cacheFolder` is customized. ([#1887](https://github.com/heroku/heroku-buildpack-nodejs/pull/1887))
 
 ## [v384] - 2026-12-09
 
