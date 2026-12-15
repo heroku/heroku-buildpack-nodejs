@@ -4,6 +4,7 @@
 
 - `bower_components` is no longer saved to the build cache by default. ([#1890](https://github.com/heroku/heroku-buildpack-nodejs/pull/1890))
 - Add build-affecting config vars to buildpack metrics. ([#1891](https://github.com/heroku/heroku-buildpack-nodejs/pull/1891))
+- Add the names of npm, Yarn and pnpm config vars to buildpack metrics. ([#1892](https://github.com/heroku/heroku-buildpack-nodejs/pull/1892))
 
 ## [v384] - 2026-12-09
 
