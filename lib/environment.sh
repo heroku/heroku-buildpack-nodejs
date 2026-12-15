@@ -80,6 +80,28 @@ environment::export_env_dir() {
 	fi
 }
 
+# Records the config vars that change build behavior, for usage telemetry. The files in ENV_DIR are
+# read directly so only what the user set is recorded, never the defaults applied by the buildpack.
+# Values that can contain URLs, paths, or credentials are only recorded as present.
+environment::record_config_vars() {
+	local env_dir="${1}"
+	[[ -d "${env_dir}" ]] || return 0
+
+	local name value
+	for name in NODE_ENV NPM_CONFIG_PRODUCTION YARN_PRODUCTION YARN2_SKIP_PRUNING PNPM_SKIP_PRUNING USE_NPM_INSTALL USE_YARN_CACHE SKIP_NODE_MODULES_CHECK; do
+		if [[ -f "${env_dir}/${name}" ]]; then
+			value=$(head -c 64 "${env_dir}/${name}")
+			build_data::set_string "config_${name,,}" "${value}"
+		fi
+	done
+
+	for name in NODE_OPTIONS NODE_BINARY_URL YARN_BINARY_URL NODE_BUILD_FLAGS YARN_CACHE_FOLDER NPM_CONFIG_CACHE PNPM_CONFIG_CACHE; do
+		if [[ -f "${env_dir}/${name}" ]]; then
+			build_data::set_raw "config_${name,,}_set" "true"
+		fi
+	done
+}
+
 environment::write_profile() {
 	local bp_dir="${1}"
 	local build_dir="${2}"

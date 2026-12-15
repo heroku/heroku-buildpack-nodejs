@@ -118,6 +118,7 @@ runtimes::nodejs::fail_iojs_unsupported "${BUILD_DIR}"
 
 create_env() {
 	environment::export_env_dir "${ENV_DIR}"
+	environment::record_config_vars "${ENV_DIR}"
 	environment::create_default_env "${YARN}"
 	environment::write_profile "${BP_DIR}" "${BUILD_DIR}"
 	environment::write_export "${BP_DIR}" "${BUILD_DIR}"
