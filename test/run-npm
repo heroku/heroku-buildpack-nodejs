@@ -308,7 +308,6 @@ testNpmBuildMetaData() {
 		    select(.build_time | type == "number")
 		    select(.bundled_npm_version == "6.14.12")
 		    select(.cache_status == "not-found")
-		    select(.has_cached_bower_components == false)
 		    select(.has_custom_cache_dirs == false)
 		    select(.has_procfile == false)
 		    select(.heroku_postbuild_script == "echo heroku-postbuild hook message")

@@ -119,11 +119,6 @@ cache::restore_default_cache_directories() {
 			output::info "- node_modules (not cached - skipping)"
 		fi
 	fi
-
-	# bower_components, should be silent if it is not in the cache
-	if [[ -e "${cache_dir}/node/cache/bower_components" ]]; then
-		output::info "- bower_components"
-	fi
 }
 
 # PNPM is a global set by the caller (bin/compile).
@@ -225,16 +220,6 @@ cache::save_default_cache_directories() {
 			# this can happen if there are no dependencies
 			output::info "- node_modules (nothing to cache)"
 		fi
-	fi
-
-	# bower_components
-	if [[ -e "${build_dir}/bower_components" ]]; then
-		build_data::set_raw "has_cached_bower_components" "true"
-		output::info "- bower_components"
-		mkdir -p "${cache_dir}/node/cache/bower_components"
-		cp -a "${build_dir}/bower_components" "$(dirname "${cache_dir}/node/cache/bower_components")"
-	else
-		build_data::set_raw "has_cached_bower_components" "false"
 	fi
 
 	build_data::set_raw "has_custom_cache_dirs" "false"
