@@ -397,8 +397,11 @@ install_bins() {
 		package_managers::yarn::warn_if_unsupported_version "${installed_yarn_version}"
 	elif ${PNPM}; then
 		build_data::set_string "package_manager" "pnpm"
-		build_data::set_string "package_manager_version" "$(pnpm --version || true)"
-		build_data::set_string "pnpm_version" "$(pnpm --version || true)"
+		local installed_pnpm_version
+		installed_pnpm_version="$(pnpm --version || true)"
+		build_data::set_string "package_manager_version" "${installed_pnpm_version}"
+		build_data::set_string "pnpm_version" "${installed_pnpm_version}"
+		package_managers::pnpm::warn_if_unsupported_version "${installed_pnpm_version}"
 	else
 		build_data::set_string "package_manager" "npm"
 		build_data::set_string "package_manager_version" "${npm_version}"

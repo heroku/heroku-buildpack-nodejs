@@ -442,6 +442,30 @@ function package_managers::pnpm::install_binary() {
 	output::info "Using pnpm $(pnpm --version || true)"
 }
 
+# Warns when the active pnpm is older than pnpm 10. The pnpm project no longer supports pnpm 9
+# and below (https://github.com/pnpm/pnpm/blob/main/SECURITY.md#supported-versions). A version
+# that doesn't start with a number (e.g. an empty string from a failed probe) is ignored.
+function package_managers::pnpm::warn_if_unsupported_version() {
+	local version="$1"
+	local major="${version%%.*}"
+	if [[ "${major}" =~ ^[0-9]+$ ]] && [[ "${major}" -lt 10 ]]; then
+		output::warning <<-EOF
+			pnpm ${version} is deprecated and no longer supported on Heroku.
+
+			Heroku supports pnpm 10 and above, matching the versions supported by the
+			pnpm project.
+
+			In a future buildpack release, this warning will become a build error. When
+			that happens, a temporary config var will be available to keep builds working
+			until an announced end date, after which support will be removed completely.
+			Please upgrade to a supported version of pnpm as soon as possible.
+
+			pnpm support policy: https://github.com/pnpm/pnpm/blob/main/SECURITY.md#supported-versions
+			https://devcenter.heroku.com/articles/nodejs-support#specifying-a-pnpm-version
+		EOF
+	fi
+}
+
 # Runs a named lifecycle script with pnpm. Spells the pnpm-specific command (`pnpm run
 # --if-present <script>`, forwarding NODE_BUILD_FLAGS after a `--` separator) and hands execution
 # to the shared coordinator runner, which captures output and routes failures. `build_flags` is
