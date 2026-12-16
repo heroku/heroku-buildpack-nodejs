@@ -386,6 +386,8 @@ install_bins() {
 		fi
 	fi
 
+	npm_version="$(npm --version)"
+
 	if ${YARN}; then
 		build_data::set_string "package_manager" "yarn"
 		build_data::set_string "package_manager_version" "$(yarn --version || true)"
@@ -396,12 +398,11 @@ install_bins() {
 		build_data::set_string "pnpm_version" "$(pnpm --version || true)"
 	else
 		build_data::set_string "package_manager" "npm"
-		build_data::set_string "package_manager_version" "$(npm --version || true)"
-		build_data::set_string "npm_version" "$(npm --version || true)"
-		package_managers::npm::warn_if_unsupported_version "$(npm --version || true)"
+		build_data::set_string "package_manager_version" "${npm_version}"
+		build_data::set_string "npm_version" "${npm_version}"
+		package_managers::npm::warn_if_unsupported_version "${npm_version}"
 	fi
 
-	npm_version="$(npm --version)"
 	# shellcheck disable=SC2310,SC2312 # package_managers::npm::version_major is invoked in the condition (set -e disabled inside) and its exit is masked; both intentional (matches pre-migration behavior)
 	if [[ "$(package_managers::npm::version_major)" -lt "2" ]]; then
 		# Emit immediately via output::warning so this surfaces during the build.
