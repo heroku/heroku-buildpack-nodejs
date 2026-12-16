@@ -387,6 +387,26 @@ testModulesCheckedIn() {
 	assertCapturedSuccessWithWarnings
 }
 
+testConfigVarTelemetry() {
+	local env_dir=$(mktmpdir)
+	local cache_dir=$(mktmpdir)
+	echo "staging" >"${env_dir}/NODE_ENV"
+	echo "true" >"${env_dir}/USE_NPM_INSTALL"
+	echo "true" >"${env_dir}/PNPM_SKIP_PRUNING"
+	echo "true" >"${env_dir}/SKIP_NODE_MODULES_CHECK"
+	echo "--max-old-space-size=1024" >"${env_dir}/NODE_OPTIONS"
+	echo "unrelated" >"${env_dir}/SOME_OTHER_VAR"
+	compile "dependencies" "${cache_dir}" "${env_dir}"
+	assertCapturedSuccessWithWarnings
+	assertMetricEqualsString "${cache_dir}" "config_node_env" "staging"
+	assertMetricEqualsString "${cache_dir}" "config_use_npm_install" "true"
+	assertMetricEqualsString "${cache_dir}" "config_pnpm_skip_pruning" "true"
+	assertMetricEqualsString "${cache_dir}" "config_skip_node_modules_check" "true"
+	assertMetricEqualsRaw "${cache_dir}" "config_node_options_set" "true"
+	assertMetricEqualsRaw "${cache_dir}" "config_npm_config_production" "null"
+	assertMetricEqualsRaw "${cache_dir}" "config_node_binary_url_set" "null"
+}
+
 testSkipModulesCheckedIn() {
 	env_dir=$(mktmpdir)
 	echo "true" >"${env_dir}"/SKIP_NODE_MODULES_CHECK
