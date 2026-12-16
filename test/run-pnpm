@@ -83,7 +83,8 @@ testPnpm8Hoist() {
 	assertCaptured "Downloading and installing pnpm (8.4.0)"
 	assertCaptured "Using pnpm 8.4.0"
 	assertCaptured "Running 'pnpm install' with pnpm-lock.yaml"
-	assertCapturedSuccess
+	assertCapturedSuccessWithWarnings
+	assertCapturedStderr "pnpm 8.4.0 is deprecated and no longer supported on Heroku."
 }
 
 testPnpm8Nuxt() {
@@ -108,7 +109,9 @@ testPnpmEngine() {
 	assertCaptured "Downloading and installing pnpm (8.x)"
 	assertCaptured "Using pnpm 8"
 	assertCaptured "Running 'pnpm install' with pnpm-lock.yaml"
-	assertCapturedSuccess
+	assertCapturedSuccessWithWarnings
+	# pnpm 8.x is end-of-life; 8.15.9 is its final release.
+	assertCapturedStderr "pnpm 8.15.9 is deprecated and no longer supported on Heroku."
 	assertFileExists "${build_dir}/.heroku/node/bin/pnpm"
 }
 
@@ -274,7 +277,8 @@ testPnpmSafePruningSupport() {
 	# no pre/post install script is safe to prune (<8.15.6)
 	compile "pnpm-8.15.5"
 	assertCaptured "- dotenv 16.4.5"
-	assertCapturedSuccess
+	assertCapturedSuccessWithWarnings
+	assertCapturedStderr "pnpm 8.15.5 is deprecated and no longer supported on Heroku."
 
 	# a pre/post install script is not safe to prune (<8.15.6)
 	compile "pnpm-8.15.5-with-pre-post-install"
@@ -301,7 +305,8 @@ testPnpmSafePruningSupport() {
 	assertCapturedTimes 0 "'preprepare_5'"
 	assertCapturedTimes 1 "'prepare_6'"
 	assertCapturedTimes 0 "'postprepare_7'"
-	assertCapturedSuccess
+	assertCapturedSuccessWithWarnings
+	assertCapturedStderr "pnpm 8.15.6 is deprecated and no longer supported on Heroku."
 }
 
 testPnpmSkipPruning() {
@@ -313,7 +318,8 @@ testPnpmSkipPruning() {
 	compile "pnpm-8.15.5" "${cache_dir}" "${env_dir}"
 	assertCaptured "Pruning devDependencies"
 	assertCaptured "Skipping because NODE_ENV is 'test'"
-	assertCapturedSuccess
+	assertCapturedSuccessWithWarnings
+	assertCapturedStderr "pnpm 8.15.5 is deprecated and no longer supported on Heroku."
 
 	# skip pruning in non-production environment
 	env_dir=$(mktmpdir)
@@ -321,7 +327,8 @@ testPnpmSkipPruning() {
 	compile "pnpm-8.15.5" "${cache_dir}" "${env_dir}"
 	assertCaptured "Pruning devDependencies"
 	assertCaptured "Skipping because NODE_ENV is not 'production'"
-	assertCapturedSuccess
+	assertCapturedSuccessWithWarnings
+	assertCapturedStderr "pnpm 8.15.5 is deprecated and no longer supported on Heroku."
 
 	# skip pruning if explicitly configured to do so
 	env_dir=$(mktmpdir)
@@ -329,7 +336,8 @@ testPnpmSkipPruning() {
 	compile "pnpm-8.15.5" "${cache_dir}" "${env_dir}"
 	assertCaptured "Pruning devDependencies"
 	assertCaptured "Skipping because PNPM_SKIP_PRUNING is 'true'"
-	assertCapturedSuccess
+	assertCapturedSuccessWithWarnings
+	assertCapturedStderr "pnpm 8.15.5 is deprecated and no longer supported on Heroku."
 
 	# otherwise, prune away
 	env_dir=$(mktmpdir)
@@ -338,7 +346,8 @@ testPnpmSkipPruning() {
 	compile "pnpm-8.15.5" "${cache_dir}" "${env_dir}"
 	assertCaptured "Pruning devDependencies"
 	assertCaptured "- dotenv 16.4.5"
-	assertCapturedSuccess
+	assertCapturedSuccessWithWarnings
+	assertCapturedStderr "pnpm 8.15.5 is deprecated and no longer supported on Heroku."
 }
 
 testPnpmWorkspaceBinaries() {
