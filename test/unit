@@ -1698,6 +1698,18 @@ testSupportsUnsafePermForNpm12() {
 	assertEquals "npm 12 should not support --unsafe-perm" "1" "${rc}"
 }
 
+testNpmWarnIfUnsupportedVersion() {
+	local out
+	out=$(package_managers::npm::warn_if_unsupported_version "9.9.4" 2>&1)
+	assertContains "${out}" "npm 9.9.4 is deprecated and no longer supported on Heroku."
+	assertContains "${out}" "a temporary config var will be available to keep builds working"
+	assertContains "${out}" "https://devcenter.heroku.com/articles/nodejs-support#specifying-an-npm-version"
+	assertContains "${out}" "https://github.com/npm/cli/wiki/Support-Policy"
+	assertEquals "" "$(package_managers::npm::warn_if_unsupported_version "10.5.1" 2>&1)"
+	assertEquals "" "$(package_managers::npm::warn_if_unsupported_version "11.16.0" 2>&1)"
+	assertEquals "" "$(package_managers::npm::warn_if_unsupported_version "" 2>&1)"
+}
+
 testFailNoVersionResolvedEmitsDetailedMessage() {
 	local out capture
 	capture=$(mktemp)

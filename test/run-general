@@ -87,7 +87,10 @@ testCustomNodeBinaryURL() {
 	assertCaptured "from https://nodejs.org/download/release/v14.21.3/node-v14.21.3-linux-x64.tar.gz"
 	assertNotCaptured "Validating checksum"
 	# NODE_BINARY_URL bypasses version resolution entirely, so no EOL check runs.
-	assertCapturedSuccess
+	assertNotCapturedStderr "is now End-of-Life (EOL)"
+	# Node.js 14 bundles npm 6, which is deprecated.
+	assertCapturedSuccessWithWarnings
+	assertCapturedStderr "npm 6.14.18 is deprecated and no longer supported on Heroku."
 }
 
 testNodeDownloadFailure() {
