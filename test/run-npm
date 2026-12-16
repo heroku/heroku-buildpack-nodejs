@@ -310,6 +310,8 @@ testNpmBuildMetaData() {
 		    select(.cache_status == "not-found")
 		    select(.has_custom_cache_dirs == false)
 		    select(.has_procfile == false)
+		    select(.has_lockfile == false)
+		    select(.node_modules_checked_in == false)
 		    select(.heroku_postbuild_script == "echo heroku-postbuild hook message")
 		    select(.heroku_prebuild_script == "echo heroku-prebuild hook message")
 		    select(.install_dependencies_time | type == "number")

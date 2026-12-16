@@ -379,6 +379,8 @@ testModulesCheckedIn() {
 	assertCapturedSuccessWithWarnings
 
 	compile "modules-checked-in" "${cache}"
+	assertMetricEqualsRaw "${cache}" "node_modules_checked_in" "true"
+	assertMetricEqualsRaw "${cache}" "has_lockfile" "true"
 	assertCaptured "Prebuild detected"
 	assertCaptured "Rebuilding any native modules"
 	assertCaptured "(preinstall script)"
@@ -415,7 +417,9 @@ testSkipModulesCheckedIn() {
 	env_dir=$(mktmpdir)
 	echo "true" >"${env_dir}"/SKIP_NODE_MODULES_CHECK
 
-	compile "skip-modules-checked-in" "$(mktmpdir)" "${env_dir}"
+	local cache_dir=$(mktmpdir)
+	compile "skip-modules-checked-in" "${cache_dir}" "${env_dir}"
+	assertMetricEqualsRaw "${cache_dir}" "node_modules_checked_in" "true"
 
 	assertCaptured "Keeping existing node_modules because SKIP_NODE_MODULES_CHECK=true"
 	assertNotCaptured "node_modules checked into source"
