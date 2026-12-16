@@ -381,6 +381,20 @@ testModulesCheckedIn() {
 	compile "modules-checked-in" "${cache}"
 	assertMetricEqualsRaw "${cache}" "node_modules_checked_in" "true"
 	assertMetricEqualsRaw "${cache}" "has_lockfile" "true"
+	assertCapturedStderr "node_modules checked into source control"
+	assertNotCaptured "Prebuild detected"
+	assertNotCaptured "Rebuilding any native modules"
+	assertCaptured "(preinstall script)"
+	assertCaptured "(postinstall script)"
+	assertCapturedSuccessWithWarnings
+}
+
+testModulesCheckedInWithoutLockfile() {
+	local cache_dir=$(mktmpdir)
+	compile "modules-checked-in-no-lockfile" "${cache_dir}"
+	assertMetricEqualsRaw "${cache_dir}" "node_modules_checked_in" "true"
+	assertMetricEqualsRaw "${cache_dir}" "has_lockfile" "false"
+	assertCapturedStderr "node_modules checked into source control"
 	assertCaptured "Prebuild detected"
 	assertCaptured "Rebuilding any native modules"
 	assertCaptured "(preinstall script)"
@@ -422,7 +436,7 @@ testSkipModulesCheckedIn() {
 	assertMetricEqualsRaw "${cache_dir}" "node_modules_checked_in" "true"
 
 	assertCaptured "Keeping existing node_modules because SKIP_NODE_MODULES_CHECK=true"
-	assertNotCaptured "node_modules checked into source"
+	assertCapturedStderr "node_modules checked into source control"
 	assertCapturedSuccessWithWarnings
 }
 
@@ -561,7 +575,8 @@ testNonFileEnvVars() {
 
 testModulesCheckedInWithDevDependencies() {
 	compile "dependencies-modules-checked-in-with-devdependencies"
-	assertCaptured "Rebuilding any native modules"
+	assertCapturedStderr "node_modules checked into source control"
+	assertNotCaptured "Rebuilding any native modules"
 	assertCaptured "lodash"
 	assertCaptured "removed 1 package"
 	assertCapturedSuccessWithWarnings
@@ -569,8 +584,9 @@ testModulesCheckedInWithDevDependencies() {
 
 testModulesCheckedInWithoutDevDependencies() {
 	compile "dependencies-modules-checked-in-without-devdependencies"
-	assertCaptured "Rebuilding any native modules"
-	assertCaptured "added 1 package"
+	assertCapturedStderr "node_modules checked into source control"
+	assertNotCaptured "Rebuilding any native modules"
+	assertCaptured "added 2 packages"
 	assertCaptured "lodash"
 	assertCaptured "removed 1 package"
 	assertCapturedSuccessWithWarnings
