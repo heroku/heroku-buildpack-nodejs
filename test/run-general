@@ -395,6 +395,9 @@ testConfigVarTelemetry() {
 	echo "true" >"${env_dir}/PNPM_SKIP_PRUNING"
 	echo "true" >"${env_dir}/SKIP_NODE_MODULES_CHECK"
 	echo "--max-old-space-size=1024" >"${env_dir}/NODE_OPTIONS"
+	echo "error" >"${env_dir}/npm_config_loglevel"
+	echo "false" >"${env_dir}/NPM_CONFIG_UPDATE_NOTIFIER"
+	echo "false" >"${env_dir}/YARN_ENABLE_TELEMETRY"
 	echo "unrelated" >"${env_dir}/SOME_OTHER_VAR"
 	compile "dependencies" "${cache_dir}" "${env_dir}"
 	assertCapturedSuccessWithWarnings
@@ -403,6 +406,7 @@ testConfigVarTelemetry() {
 	assertMetricEqualsString "${cache_dir}" "config_pnpm_skip_pruning" "true"
 	assertMetricEqualsString "${cache_dir}" "config_skip_node_modules_check" "true"
 	assertMetricEqualsRaw "${cache_dir}" "config_node_options_set" "true"
+	assertMetricEqualsString "${cache_dir}" "tool_config_vars" "NPM_CONFIG_UPDATE_NOTIFIER,YARN_ENABLE_TELEMETRY,npm_config_loglevel"
 	assertMetricEqualsRaw "${cache_dir}" "config_npm_config_production" "null"
 	assertMetricEqualsRaw "${cache_dir}" "config_node_binary_url_set" "null"
 }

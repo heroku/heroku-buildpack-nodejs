@@ -102,6 +102,27 @@ environment::record_config_vars() {
 	done
 }
 
+# Records the names (never the values) of the config vars passed through to npm, Yarn, or pnpm, for
+# usage telemetry. npm also reads lowercase `npm_config_*` names, so the match is case-insensitive.
+environment::record_tool_config_var_names() {
+	local env_dir="${1}"
+	[[ -d "${env_dir}" ]] || return 0
+
+	local path name names=()
+	for path in "${env_dir}"/*; do
+		name="${path##*/}"
+		if [[ -f "${path}" && "${name^^}" =~ ^(NPM_CONFIG_|YARN_|PNPM_CONFIG_) ]]; then
+			names+=("${name}")
+		fi
+	done
+
+	if [[ "${#names[@]}" -gt 0 ]]; then
+		local sorted_names
+		sorted_names=$(printf '%s\n' "${names[@]}" | LC_ALL=C sort | paste -sd, -)
+		build_data::set_string "tool_config_vars" "${sorted_names}"
+	fi
+}
+
 environment::write_profile() {
 	local bp_dir="${1}"
 	local build_dir="${2}"
