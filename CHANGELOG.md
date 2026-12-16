@@ -8,6 +8,7 @@
 - Add buildpack metrics for checked-in `node_modules` directories and lockfile presence. ([#1893](https://github.com/heroku/heroku-buildpack-nodejs/pull/1893))
 - npm apps with a lockfile and a checked-in `node_modules` directory now get a clean install instead of `npm rebuild`. If a checked-in `node_modules` directory is present, a warning is printed to build output. ([#1894](https://github.com/heroku/heroku-buildpack-nodejs/pull/1894))
 - Added a deprecation warning for npm versions older than 10. ([#1898](https://github.com/heroku/heroku-buildpack-nodejs/pull/1898))
+- Added a deprecation warning for Yarn 2 and Yarn 3. ([#1899](https://github.com/heroku/heroku-buildpack-nodejs/pull/1899))
 
 ## [v384] - 2026-12-09
 

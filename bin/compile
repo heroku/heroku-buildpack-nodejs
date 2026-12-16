@@ -390,8 +390,11 @@ install_bins() {
 
 	if ${YARN}; then
 		build_data::set_string "package_manager" "yarn"
-		build_data::set_string "package_manager_version" "$(yarn --version || true)"
-		build_data::set_string "yarn_version" "$(yarn --version || true)"
+		local installed_yarn_version
+		installed_yarn_version="$(yarn --version || true)"
+		build_data::set_string "package_manager_version" "${installed_yarn_version}"
+		build_data::set_string "yarn_version" "${installed_yarn_version}"
+		package_managers::yarn::warn_if_unsupported_version "${installed_yarn_version}"
 	elif ${PNPM}; then
 		build_data::set_string "package_manager" "pnpm"
 		build_data::set_string "package_manager_version" "$(pnpm --version || true)"

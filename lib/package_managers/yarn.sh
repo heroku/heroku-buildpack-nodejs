@@ -983,6 +983,29 @@ function package_managers::yarn::get_major_version() {
 	echo ""
 }
 
+# Warns when the active Yarn is a major version Heroku no longer supports. Only Yarn 1 (Classic)
+# and Yarn 4 are supported, so Yarn 2 and 3 are deprecated.
+function package_managers::yarn::warn_if_unsupported_version() {
+	local version="$1"
+	case "${version%%.*}" in
+		2 | 3)
+			output::warning <<-EOF
+				Yarn ${version} is deprecated and no longer supported on Heroku.
+
+				Heroku supports Yarn 1 (Classic) and Yarn 4.
+
+				In a future buildpack release, this warning will become a build error. When
+				that happens, a temporary config var will be available to keep builds working
+				until an announced end date, after which support will be removed completely.
+				Please upgrade to a supported version of Yarn as soon as possible.
+
+				https://devcenter.heroku.com/articles/nodejs-support#specifying-a-yarn-version
+			EOF
+			;;
+		*) ;;
+	esac
+}
+
 # Runs a named lifecycle script with yarn. Spells the yarn-specific command (`yarn run <script>`,
 # forwarding NODE_BUILD_FLAGS as a trailing argument — yarn takes no `--` separator) and hands
 # execution to the shared coordinator runner, which captures output and routes failures.

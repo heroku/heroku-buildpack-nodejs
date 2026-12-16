@@ -1710,6 +1710,18 @@ testNpmWarnIfUnsupportedVersion() {
 	assertEquals "" "$(package_managers::npm::warn_if_unsupported_version "" 2>&1)"
 }
 
+testYarnWarnIfUnsupportedVersion() {
+	local out version
+	for version in "2.4.3" "3.8.7"; do
+		out=$(package_managers::yarn::warn_if_unsupported_version "${version}" 2>&1)
+		assertContains "${out}" "Yarn ${version} is deprecated and no longer supported on Heroku."
+		assertContains "${out}" "https://devcenter.heroku.com/articles/nodejs-support#specifying-a-yarn-version"
+	done
+	for version in "1.22.22" "4.9.1" ""; do
+		assertEquals "" "$(package_managers::yarn::warn_if_unsupported_version "${version}" 2>&1)"
+	done
+}
+
 testFailNoVersionResolvedEmitsDetailedMessage() {
 	local out capture
 	capture=$(mktemp)
