@@ -1722,6 +1722,17 @@ testYarnWarnIfUnsupportedVersion() {
 	done
 }
 
+testPnpmWarnIfUnsupportedVersion() {
+	local out
+	out=$(package_managers::pnpm::warn_if_unsupported_version "9.15.9" 2>&1)
+	assertContains "${out}" "pnpm 9.15.9 is deprecated and no longer supported on Heroku."
+	assertContains "${out}" "https://devcenter.heroku.com/articles/nodejs-support#specifying-a-pnpm-version"
+	assertContains "${out}" "https://github.com/pnpm/pnpm/blob/main/SECURITY.md#supported-versions"
+	assertEquals "" "$(package_managers::pnpm::warn_if_unsupported_version "10.0.0" 2>&1)"
+	assertEquals "" "$(package_managers::pnpm::warn_if_unsupported_version "12.1.0" 2>&1)"
+	assertEquals "" "$(package_managers::pnpm::warn_if_unsupported_version "" 2>&1)"
+}
+
 testFailNoVersionResolvedEmitsDetailedMessage() {
 	local out capture
 	capture=$(mktemp)

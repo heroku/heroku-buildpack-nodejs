@@ -399,6 +399,7 @@ install_bins() {
 		build_data::set_string "package_manager" "pnpm"
 		build_data::set_string "package_manager_version" "$(pnpm --version || true)"
 		build_data::set_string "pnpm_version" "$(pnpm --version || true)"
+		package_managers::pnpm::warn_if_unsupported_version "$(pnpm --version || true)"
 	else
 		build_data::set_string "package_manager" "npm"
 		build_data::set_string "package_manager_version" "${npm_version}"
