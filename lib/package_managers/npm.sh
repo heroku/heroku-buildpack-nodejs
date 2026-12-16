@@ -245,9 +245,9 @@ function package_managers::npm::warn_if_unsupported_version() {
 			versions.
 
 			In a future buildpack release, this warning will become a build error. When
-			that happens, a migration date will be announced along with a temporary config
-			var that allows builds to continue working until that date. Please upgrade to
-			a supported version of npm as soon as possible.
+			that happens, a temporary config var will be available to keep builds working
+			until an announced end date, after which support will be removed completely.
+			Please upgrade to a supported version of npm as soon as possible.
 
 			npm support policy: https://github.com/npm/cli/wiki/Support-Policy
 			https://devcenter.heroku.com/articles/nodejs-support#specifying-an-npm-version
