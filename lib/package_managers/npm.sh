@@ -231,6 +231,30 @@ function package_managers::npm::version_major() {
 	npm --version | cut -d "." -f 1
 }
 
+# Warns when the active npm is older than npm 10, the version bundled with the oldest supported
+# Node.js release line (Node.js 22.0.0 shipped npm 10.5.1). A version that doesn't start with a
+# number (e.g. an empty string from a failed probe) is ignored.
+function package_managers::npm::warn_if_unsupported_version() {
+	local version="$1"
+	local major="${version%%.*}"
+	if [[ "${major}" =~ ^[0-9]+$ ]] && [[ "${major}" -lt 10 ]]; then
+		output::warning <<-EOF
+			npm ${version} is deprecated and no longer supported on Heroku.
+
+			Heroku supports npm 10 and above, which ships with all supported Node.js
+			versions.
+
+			In a future buildpack release, this warning will become a build error. When
+			that happens, a migration date will be announced along with a temporary config
+			var that allows builds to continue working until that date. Please upgrade to
+			a supported version of npm as soon as possible.
+
+			npm support policy: https://github.com/npm/cli/wiki/Support-Policy
+			https://devcenter.heroku.com/articles/nodejs-support#specifying-an-npm-version
+		EOF
+	fi
+}
+
 # npm 12 removed the --unsafe-perm flag and rejects it with EUNKNOWNCONFIG. Returns 0 when the
 # active npm still accepts the flag (major < 12), 1 otherwise. Callers gate --unsafe-perm on this.
 function package_managers::npm::supports_unsafe_perm() {
