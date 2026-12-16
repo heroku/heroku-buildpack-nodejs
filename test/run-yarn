@@ -228,6 +228,8 @@ testYarnBuildMetaData() {
 		    select(.cache_status == "not-found")
 		    select(.has_custom_cache_dirs == false)
 		    select(.has_procfile == false)
+		    select(.has_lockfile == true)
+		    select(.node_modules_checked_in == false)
 		    select(.install_dependencies_time | type == "number")
 		    select(.install_node_binary_time | type == "number")
 		    select(.install_yarn_binary_time | type == "number")

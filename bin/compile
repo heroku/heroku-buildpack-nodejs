@@ -105,6 +105,13 @@ done
 [[ -f "${BUILD_DIR}/package-lock.json" ]] && NPM_LOCK=true || NPM_LOCK=false
 [[ -f "${BUILD_DIR}/pnpm-lock.yaml" ]] && PNPM=true || PNPM=false
 YARN_2=$(package_managers::yarn::detect_berry "${YARN}" "${BUILD_DIR}")
+if ${YARN} || ${NPM_LOCK} || ${PNPM} || [[ -f "${BUILD_DIR}/npm-shrinkwrap.json" ]]; then
+	HAS_LOCKFILE=true
+else
+	HAS_LOCKFILE=false
+fi
+build_data::set_raw "node_modules_checked_in" "${PREBUILD}"
+build_data::set_raw "has_lockfile" "${HAS_LOCKFILE}"
 
 ### Failures that should be caught immediately
 
