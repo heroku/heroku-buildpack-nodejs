@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+
+## [v385] - 2026-12-16
+
 - `bower_components` is no longer saved to the build cache by default. ([#1890](https://github.com/heroku/heroku-buildpack-nodejs/pull/1890))
 - Add build-affecting config vars to buildpack metrics. ([#1891](https://github.com/heroku/heroku-buildpack-nodejs/pull/1891))
 - Add the names of npm, Yarn and pnpm config vars to buildpack metrics. ([#1892](https://github.com/heroku/heroku-buildpack-nodejs/pull/1892))
@@ -1512,7 +1515,8 @@ Accepts `cacheDirectories` array in package.json to override default `node_modul
 
 - Documented at https://devcenter.heroku.com/articles/nodejs-support#cache-behavior
 
-[unreleased]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v384...main
+[unreleased]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v385...main
+[v385]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v384...v385
 [v384]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v383...v384
 [v383]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v382...v383
 [v382]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v381...v382
