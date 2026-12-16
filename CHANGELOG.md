@@ -10,6 +10,7 @@
 - Added a deprecation warning for npm versions older than 10. ([#1898](https://github.com/heroku/heroku-buildpack-nodejs/pull/1898))
 - Added a deprecation warning for Yarn 2 and Yarn 3. ([#1899](https://github.com/heroku/heroku-buildpack-nodejs/pull/1899))
 - Added a deprecation warning for pnpm versions older than 10. ([#1900](https://github.com/heroku/heroku-buildpack-nodejs/pull/1900))
+- Clarified the Node.js End-of-Life warning to explain that a temporary config var and a final end date will be provided when it becomes a build error. ([#1901](https://github.com/heroku/heroku-buildpack-nodejs/pull/1901))
 
 ## [v384] - 2026-12-09
 

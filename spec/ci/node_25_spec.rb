@@ -19,8 +19,10 @@ describe "Hello World for Node v25.x" do
           remote:  !     updates, bug fixes, or support from the Node.js project and is no longer
           remote:  !     supported on Heroku.
           remote:  !
-          remote:  !     In a future buildpack release, this warning will become a build error. Please
-          remote:  !     upgrade to a supported version as soon as possible to avoid build failures.
+          remote:  !     In a future buildpack release, this warning will become a build error. When
+          remote:  !     that happens, a temporary config var will be available to keep builds working
+          remote:  !     until an announced end date, after which support will be removed completely.
+          remote:  !     Please upgrade to a supported version as soon as possible.
           remote:  !
           remote:  !     https://devcenter.heroku.com/articles/nodejs-support#supported-node-js-versions
           remote:

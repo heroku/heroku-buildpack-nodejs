@@ -227,8 +227,10 @@ function runtimes::nodejs::_warn_eol() {
 		updates, bug fixes, or support from the Node.js project and is no longer
 		supported on Heroku.
 
-		In a future buildpack release, this warning will become a build error. Please
-		upgrade to a supported version as soon as possible to avoid build failures.
+		In a future buildpack release, this warning will become a build error. When
+		that happens, a temporary config var will be available to keep builds working
+		until an announced end date, after which support will be removed completely.
+		Please upgrade to a supported version as soon as possible.
 
 		https://devcenter.heroku.com/articles/nodejs-support#supported-node-js-versions
 	EOF
