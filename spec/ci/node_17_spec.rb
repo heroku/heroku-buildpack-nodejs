@@ -20,9 +20,9 @@ describe "Hello World for Node v17.x" do
           remote:  !     supported on Heroku.
           remote:  !
           remote:  !     In a future buildpack release, this warning will become a build error. When
-          remote:  !     that happens, a migration date will be announced along with a temporary config
-          remote:  !     var that allows builds to continue working until that date. Please upgrade to
-          remote:  !     a supported version as soon as possible.
+          remote:  !     that happens, a temporary config var will be available to keep builds working
+          remote:  !     until an announced end date, after which support will be removed completely.
+          remote:  !     Please upgrade to a supported version as soon as possible.
           remote:  !
           remote:  !     https://devcenter.heroku.com/articles/nodejs-support#supported-node-js-versions
           remote:
