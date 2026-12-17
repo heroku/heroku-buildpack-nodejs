@@ -1,4 +1,11 @@
 [[artifacts]]
+version = "26.15.1"
+os = "linux"
+arch = "amd64"
+url = "https://nodejs.org/download/release/v26.15.1/node-v26.15.1-linux-x64.tar.gz"
+checksum = "sha256:1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd"
+
+[[artifacts]]
 version = "26.15.0"
 os = "linux"
 arch = "amd64"

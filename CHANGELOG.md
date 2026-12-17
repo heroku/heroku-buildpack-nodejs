@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Added Node.js 26.15.1 (linux-amd64)
 
 ## [v385] - 2026-12-16
 
