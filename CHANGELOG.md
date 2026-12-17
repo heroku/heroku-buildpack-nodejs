@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+
+## [v386] - 2026-12-17
+
 - Added Node.js 26.15.1 (linux-amd64)
 
 ## [v385] - 2026-12-16
@@ -1516,7 +1519,8 @@ Accepts `cacheDirectories` array in package.json to override default `node_modul
 
 - Documented at https://devcenter.heroku.com/articles/nodejs-support#cache-behavior
 
-[unreleased]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v385...main
+[unreleased]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v386...main
+[v386]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v385...v386
 [v385]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v384...v385
 [v384]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v383...v384
 [v383]: https://github.com/heroku/heroku-buildpack-nodejs/compare/v382...v383
