@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Yarn 4+ Plug'n'Play apps that don't commit their Yarn cache no longer fail to boot, and Yarn 4+ dependencies are now cached between builds. ([#1881](https://github.com/heroku/heroku-buildpack-nodejs/pull/1881))
 
 ## [v386] - 2026-12-17
 
