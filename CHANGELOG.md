@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Yarn 2+ zero-install builds now fail if the committed Yarn cache doesn't match `yarn.lock`. A cache folder with only hidden files (like `.gitkeep`) is no longer treated as a committed cache. ([#1882](https://github.com/heroku/heroku-buildpack-nodejs/pull/1882))
 - Yarn 4+ Plug'n'Play apps that don't commit their Yarn cache no longer fail to boot, and Yarn 4+ dependencies are now cached between builds. ([#1881](https://github.com/heroku/heroku-buildpack-nodejs/pull/1881))
 
 ## [v386] - 2026-12-17
