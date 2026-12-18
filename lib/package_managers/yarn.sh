@@ -319,19 +319,27 @@ function package_managers::yarn::remove_unused_cache_layers() {
 }
 
 # Cleans up after every step that may run Yarn 2+ (install, build and cleanup scripts, prune).
+# The cache folder is the one Yarn installed into, including any override from configure_berry.
 #
 # Usage:
 # ```
-# package_managers::yarn::cleanup_berry "${CACHE_DIR}" "${YARN_CACHE_STRATEGY}"
+# package_managers::yarn::cleanup_berry "${BUILD_DIR}" "${CACHE_DIR}" "${YARN_CACHE_STRATEGY}" "${BERRY_NODE_LINKER}" "${BERRY_VERSION}" "${BERRY_CACHE_FOLDER}"
 # ```
 function package_managers::yarn::cleanup_berry() {
-	local cache_dir="${1}"
-	local cache_strategy="${2}"
+	local build_dir="${1}"
+	local cache_dir="${2}"
+	local cache_strategy="${3}"
+	local node_linker="${4}"
+	local yarn_version="${5}"
+	local cache_folder="${6}"
 
 	if [[ "${cache_strategy}" == "mirror" ]]; then
 		local mirror_dir
 		mirror_dir=$(package_managers::yarn::_berry_mirror_dir "${cache_dir}")
 		package_managers::yarn::cleanup_berry_global_folder "${mirror_dir}"
+	fi
+	if [[ "${node_linker}" == "pnp" ]]; then
+		package_managers::yarn::remove_unused_pnp_cache_archives "${build_dir}" "${yarn_version}" "${cache_folder}"
 	fi
 }
 
@@ -430,6 +438,121 @@ function package_managers::yarn::cleanup_berry_global_folder() {
 			Files other than the Yarn mirror may be kept in the build cache.
 		EOF
 	fi
+}
+
+# The cache folder of a Plug'n'Play app holds an archive for every package Yarn installed, but
+# Plug'n'Play only loads some of them at runtime. Archives aren't needed for pruned dev
+# dependencies, unplugged packages, or the originals of packages patched by Yarn, so they're
+# removed from the slug. Every archive is kept when the ones Plug'n'Play loads can't be determined,
+# including before Yarn 2.4.1. Must run after every step that may run Yarn (see cleanup_berry).
+#
+# Usage:
+# ```
+# package_managers::yarn::remove_unused_pnp_cache_archives "${BUILD_DIR}" "${BERRY_VERSION}" "${cache_folder}"
+# ```
+function package_managers::yarn::remove_unused_pnp_cache_archives() {
+	local build_dir="${1}"
+	local yarn_version="${2}"
+	local cache_folder="${3}"
+
+	local used_archives reason=""
+	# shellcheck disable=SC2310 # invoked in a condition so set -e is disabled inside
+	if ! package_managers::yarn::_version_at_least "${yarn_version}" "2.4.1"; then
+		reason="Yarn ${yarn_version} is older than 2.4.1"
+	elif ! used_archives=$(package_managers::yarn::_berry_pnp_package_archives "${build_dir}" "${cache_folder}"); then
+		reason="${used_archives}"
+	fi
+
+	if [[ -n "${reason}" ]]; then
+		output::step "Cleaning up Yarn cache"
+		output::info "Kept every package archive in the Yarn cache because the archives used by Plug'n'Play couldn't be determined: ${reason}"
+		build_data::set_string "yarn_pnp_cache_cleanup_skipped" "${reason}"
+		return 0
+	fi
+
+	local -A used=()
+	local archive removed=0
+	while IFS= read -r archive; do
+		if [[ -n "${archive}" ]]; then
+			used["${archive}"]=1
+		fi
+	done <<<"${used_archives}"
+	for archive in "${cache_folder}"/*.zip; do
+		[[ -f "${archive}" ]] || continue
+		if [[ -z "${used["${archive##*/}"]:-}" ]]; then
+			rm -f "${archive}"
+			removed=$((removed + 1))
+		fi
+	done
+	build_data::set_raw "yarn_pnp_cache_removed_archives" "${removed}"
+
+	if [[ "${removed}" -gt 0 ]]; then
+		output::step "Cleaning up Yarn cache"
+		if [[ "${removed}" -eq 1 ]]; then
+			output::info "Removed 1 package archive from the Yarn cache that isn't needed at runtime"
+		else
+			output::info "Removed ${removed} package archives from the Yarn cache that aren't needed at runtime"
+		fi
+	fi
+}
+
+# Prints the cache archives referenced by the package locations in an app's Plug'n'Play data (such
+# as `./.yarn/cache/debug-npm-4.3.4-4513954577-cedbec4529.zip/node_modules/debug/`), one per line.
+#
+# Yarn doesn't document this format, so if the result doesn't look trustworthy this prints the
+# reason and fails instead. Listing too many archives is harmless, but listing too few would
+# remove packages the app needs.
+#
+# Yarn 3+ always writes `.pnp.cjs`, but doesn't remove a `.pnp.js` left over from Yarn 2, so
+# `.pnp.cjs` is read when both exist. Yarn 2 writes `.pnp.js`, or `.pnp.cjs` if the project's
+# `type` is `module`. The data is in `.pnp.data.json` instead when `pnpEnableInlining` is disabled.
+function package_managers::yarn::_berry_pnp_package_archives() {
+	local build_dir="${1}"
+	local cache_folder="${2}"
+	local runtime pnp_files=()
+
+	for runtime in "${build_dir}/.pnp.cjs" "${build_dir}/.pnp.js"; do
+		if [[ -f "${runtime}" ]]; then
+			pnp_files+=("${runtime}")
+			break
+		fi
+	done
+	if [[ "${#pnp_files[@]}" -eq 0 ]]; then
+		echo "the Plug'n'Play runtime file is missing"
+		return 1
+	fi
+	if [[ -f "${build_dir}/.pnp.data.json" ]]; then
+		pnp_files+=("${build_dir}/.pnp.data.json")
+	fi
+
+	local locations
+	locations=$(cat "${pnp_files[@]}" | { grep -oE '"packageLocation":[[:space:]]*"[^"]*"' || true; } | sed -E 's/^.*"([^"]*)"$/\1/')
+	if ! grep -qxF "./" <<<"${locations}"; then
+		echo "the project's package location is missing from the Plug'n'Play data"
+		return 1
+	fi
+
+	local archives
+	archives=$(tr '/' '\n' <<<"${locations}" | { grep -E '\.zip$' || true; } | sort -u)
+
+	local archive
+	while IFS= read -r archive; do
+		if [[ -n "${archive}" && ! -f "${cache_folder}/${archive}" ]]; then
+			echo "${archive} isn't in the Yarn cache"
+			return 1
+		fi
+	done <<<"${archives}"
+
+	echo "${archives}"
+}
+
+# Succeeds if the version is the same as or newer than the minimum version.
+function package_managers::yarn::_version_at_least() {
+	local version="${1}"
+	local minimum="${2}"
+	local lowest
+	lowest=$(printf '%s\n' "${minimum}" "${version}" | sort -V | head -n1)
+	[[ "${lowest}" == "${minimum}" ]]
 }
 
 # Yarn 2+ (aka: "berry") is hosted under a different npm package so we need to do some
