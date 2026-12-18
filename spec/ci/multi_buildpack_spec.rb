@@ -13,3 +13,28 @@ describe "Multi-buildpack pnpm" do
     end
   end
 end
+
+describe "Multi-buildpack Yarn 4" do
+  # cssbundling-rails runs `yarn install` again during `assets:precompile`, after this buildpack has
+  # pruned devDependencies and cleaned up, so it must install from the exported Yarn mirror.
+  it "exports the Yarn mirror for subsequent buildpacks and reuses it" do
+    buildpacks = [
+      :default,
+      "heroku/ruby"
+    ]
+    Hatchet::Runner.new("spec/fixtures/repos/multi-buildpack-yarn4-rails", buildpacks: buildpacks, stack: "heroku-24").deploy do |app|
+      output = clean_output(app.output)
+      expect(output).to include("YARN_ENABLE_MIRROR=true")
+      expect(output).to match(%r{YARN_GLOBAL_FOLDER=.*/layers/heroku_nodejs/yarn_mirror$})
+
+      run!('git commit --allow-empty -m "deploy again to test cache reuse"')
+      app.push!
+
+      output = clean_output(app.output)
+      expect(output).to include("Restoring cache")
+      expect(output).to include("- yarn cache")
+      expect(output).not_to include("- yarn cache (not cached - skipping)")
+      expect(output).to match(%r{YARN_GLOBAL_FOLDER=.*/layers/heroku_nodejs/yarn_mirror$})
+    end
+  end
+end
