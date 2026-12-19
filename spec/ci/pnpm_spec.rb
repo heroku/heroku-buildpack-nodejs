@@ -258,7 +258,6 @@ describe "pnpm support" do
   it "starts a pnpm 11 workspace web process that runs through pnpm" do
     app = Hatchet::Runner.new(
       "spec/fixtures/repos/pnpm-11-verify-deps",
-      stack: "heroku-24",
       config: { "NODE_ENV" => "staging" }
     )
     app.deploy do |app|
