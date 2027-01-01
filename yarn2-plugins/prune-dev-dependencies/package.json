@@ -9,11 +9,11 @@
     "clipanion": "^3.2.1"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
+    "@biomejs/biome": "^2.6.12",
     "@types/fs-extra": "^11.0.4",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "fs-extra": "^11.4.1",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   },
   "scripts": {
