@@ -303,7 +303,7 @@ dependencies = [
 [[package]]
 name = "nodejs-data"
 version = "0.0.0"
-source = "git+https://github.com/heroku/buildpacks-nodejs?branch=main#e8194bb00566cea7ca809a5797c752364cab75ea"
+source = "git+https://github.com/heroku/buildpacks-nodejs?branch=main#70afeaf417bc7fcb5ccda7f031727970dea3c812"
 dependencies = [
  "fun_run",
  "libherokubuildpack",
